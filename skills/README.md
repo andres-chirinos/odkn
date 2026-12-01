@@ -1,0 +1,8 @@
+# skills
+
+## Overview
+Collection of agent skills for consuming and authoring Open Knowledge Format (OKF) v0.3 knowledge bundles, pairing skill instructions (`SKILL.md`) with standalone Python CLI utilities for frontmatter scanning and conformance validation.
+
+## Subdirectories & Boundaries
+- `okf-consume`: [./okf-consume/README.md](./okf-consume/README.md) - Read-only Q&A skill and frontmatter scanner (`scan.py`) reporting trust tiers, status, freshness, and attested computation results.
+- `okf-generate`: [./okf-generate/README.md](./okf-generate/README.md) - Bundle authoring, migration, and conformance validation skill (`validate.py`) enforcing provenance and OKF v0.3 rules.

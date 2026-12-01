@@ -1,0 +1,32 @@
+openapi: 3.1.0
+info:
+  title: API de Rutas y Frecuencias Municipales
+  version: 1.0.0
+  license:
+    name: CC-BY-4.0
+servers:
+  - url: https://api.lapaz.bo/movilidad/v1
+paths:
+  /rutas:
+    get:
+      summary: Lista las rutas municipales activas y su frecuencia vigente
+      operationId: listRutas
+      responses:
+        "200":
+          description: Arreglo JSON de rutas municipales
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [ruta_id, nombre_ruta, frecuencia_min]
+                  properties:
+                    ruta_id:
+                      type: string
+                    nombre_ruta:
+                      type: string
+                    frecuencia_min:
+                      type: integer
+                      minimum: 1
+                      maximum: 120

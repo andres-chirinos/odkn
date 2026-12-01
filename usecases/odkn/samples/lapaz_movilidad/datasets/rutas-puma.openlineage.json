@@ -1,0 +1,25 @@
+{
+  "eventType": "COMPLETE",
+  "eventTime": "2026-11-30T11:30:00.000Z",
+  "producer": "https://github.com/lapaz-movilidad/etl-movilidad",
+  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+  "run": {
+    "runId": "9f8c7b6a-5432-41de-9876-abcdef012345"
+  },
+  "job": {
+    "namespace": "lapaz.movilidad.dbt",
+    "name": "agg_frecuencias_semanales"
+  },
+  "inputs": [
+    {
+      "namespace": "https://datos.lapaz.bo/okf/",
+      "name": "gps/telemetria-buses"
+    }
+  ],
+  "outputs": [
+    {
+      "namespace": "https://datos.lapaz.bo/okf/",
+      "name": "datasets/rutas-puma"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: rutas-puma-v1
+name: Rutas y Frecuencias del Transporte Municipal
+version: 1.0.0
+status: active
+domain: movilidad-urbana
+dataProduct: transporte-municipal
+schema:
+  - name: rutas_frecuencias
+    physicalType: parquet
+    description: Frecuencias operativas semanales y trazado oficial de rutas municipales.
+    properties:
+      - name: ruta_id
+        logicalType: string
+        required: true
+        primaryKey: true
+        description: Identificador único de la ruta municipal.
+      - name: nombre_ruta
+        logicalType: string
+        required: true
+        description: Nombre oficial de la línea de transporte.
+      - name: frecuencia_min
+        logicalType: integer
+        required: true
+        description: Intervalo promedio entre salidas en minutos.
+        quality:
+          - type: library
+            metric: min
+            mustBeGreaterOrEqualTo: 1
+          - type: library
+            metric: max
+            mustBeLessOrEqualTo: 120
+slaProperties:
+  - property: freshness
+    value: P7D
+    unit: ISO8601

@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-frontmatter-v0.1.json",
+  "title": "ODKN v0.1 Profile Extension Schema for OKF v0.3",
+  "description": "Schema for the x-odkn frontmatter envelope in OKF v0.3 root index.md and concept documents.",
+  "type": "object",
+  "properties": {
+    "x-odkn": {
+      "oneOf": [
+        { "$ref": "#/$defs/bundleXOdkn" },
+        { "$ref": "#/$defs/conceptXOdkn" }
+      ]
+    }
+  },
+  "$defs": {
+    "typeCategory": {
+      "type": "string",
+      "enum": ["generic", "data", "service", "metric", "computation"]
+    },
+    "bundleXOdkn": {
+      "type": "object",
+      "description": "Profile configuration placed under x-odkn in the bundle root index.md.",
+      "properties": {
+        "base_uri": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://"
+        },
+        "prefixes": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(?!(http|https|urn|mailto|file|data)$)[a-z][a-z0-9_-]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "type_map": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/typeCategory"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "locator": {
+      "type": "object",
+      "description": "Dual-pointer reference: local bundle path (OKF §6.2), dereferenceable HTTPS URI / CURIE ref, or both.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(https?://|[a-z][a-z0-9_-]*:)"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "anyOf": [
+        { "required": ["path"] },
+        { "required": ["ref"] }
+      ]
+    },
+    "metadataEntry": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "standard": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "ref": { "type": "string", "minLength": 1 }
+          },
+          "required": ["name"],
+          "additionalProperties": true
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_adapter": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["standard"],
+      "additionalProperties": true
+    },
+    "contractEntry": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "standard": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sla": {
+          "type": "object",
+          "properties": {
+            "freshness": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": true
+        }
+      },
+      "required": ["standard"],
+      "additionalProperties": true
+    },
+    "lineageEntry": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "standard": {
+          "type": "string",
+          "minLength": 1
+        },
+        "relation": {
+          "type": "string",
+          "enum": [
+            "prov:wasDerivedFrom",
+            "prov:wasGeneratedBy",
+            "prov:used"
+          ]
+        },
+        "engine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "job": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://"
+        }
+      },
+      "anyOf": [
+        { "required": ["standard"] },
+        { "required": ["relation"] }
+      ],
+      "additionalProperties": true
+    },
+    "relationEntry": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "predicate": {
+          "type": "string",
+          "enum": [
+            "skos:broader",
+            "skos:narrower",
+            "skos:related",
+            "skos:exactMatch",
+            "skos:closeMatch",
+            "skos:broadMatch",
+            "skos:narrowMatch",
+            "skos:relatedMatch"
+          ]
+        },
+        "concept_scheme": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["predicate"],
+      "additionalProperties": true
+    },
+    "conceptXOdkn": {
+      "type": "object",
+      "description": "ODKN extension envelope placed under x-odkn in a concept document.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/typeCategory"
+        },
+        "metadata": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/metadataEntry" }
+            },
+            { "$ref": "#/$defs/metadataEntry" }
+          ]
+        },
+        "contracts": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/contractEntry" }
+            },
+            { "$ref": "#/$defs/contractEntry" }
+          ]
+        },
+        "lineage": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/lineageEntry" }
+            },
+            { "$ref": "#/$defs/lineageEntry" }
+          ]
+        },
+        "relations": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/relationEntry" }
+            },
+            { "$ref": "#/$defs/relationEntry" }
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

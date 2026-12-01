@@ -1,0 +1,23 @@
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "lapaz-rutas-puma-v0",
+  "title": "Rutas y Frecuencias del Transporte Municipal (Archivo Histórico v0)",
+  "licenses": [
+    {
+      "name": "CC-BY-4.0"
+    }
+  ],
+  "resources": [
+    {
+      "name": "rutas-v0",
+      "path": "https://datos.lapaz.bo/archive/rutas-v0.csv",
+      "format": "csv",
+      "schema": {
+        "fields": [
+          { "name": "codigo", "type": "string", "constraints": { "required": true } },
+          { "name": "intervalo", "type": "integer" }
+        ]
+      }
+    }
+  ]
+}

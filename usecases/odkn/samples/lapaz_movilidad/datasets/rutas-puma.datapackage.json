@@ -1,0 +1,39 @@
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "lapaz-rutas-puma",
+  "title": "Rutas y Frecuencias del Transporte Municipal",
+  "licenses": [
+    {
+      "name": "CC-BY-4.0",
+      "title": "Creative Commons Attribution 4.0 International"
+    }
+  ],
+  "resources": [
+    {
+      "name": "rutas-frecuencias",
+      "path": "https://datos.lapaz.bo/dataset/rutas-transporte/rutas-frecuencias.parquet",
+      "format": "parquet",
+      "mediatype": "application/vnd.apache.parquet",
+      "schema": {
+        "fields": [
+          {
+            "name": "ruta_id",
+            "type": "string",
+            "constraints": { "required": true }
+          },
+          {
+            "name": "nombre_ruta",
+            "type": "string",
+            "constraints": { "required": true }
+          },
+          {
+            "name": "frecuencia_min",
+            "type": "integer",
+            "constraints": { "required": true, "minimum": 1, "maximum": 120 }
+          }
+        ],
+        "primaryKey": ["ruta_id"]
+      }
+    }
+  ]
+}
