@@ -1,15 +1,36 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://odkn.org/schemas/odkn-frontmatter-v0.1.json",
-  "title": "ODKN v0.1 Profile Extension Schema for OKF v0.3",
-  "description": "Schema for the x-odkn frontmatter envelope in OKF v0.3 root index.md and concept documents.",
+  "$id": "https://odkn.org/schemas/odkn-frontmatter-v0.2.json",
+  "title": "ODKN v0.2 Profile Extension Schema for OKF v0.3",
+  "description": "RE2-safe Draft 2020-12 schema for the x-odkn frontmatter envelope in OKF v0.3 root index.md and concept documents.",
   "type": "object",
-  "properties": {
-    "x-odkn": {
-      "oneOf": [
-        { "$ref": "#/$defs/bundleXOdkn" },
-        { "$ref": "#/$defs/conceptXOdkn" }
-      ]
+  "if": {
+    "required": ["type"],
+    "properties": {
+      "type": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "x-odkn": {
+        "anyOf": [
+          { "type": "null" },
+          { "$ref": "#/$defs/conceptXOdkn" }
+        ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "x-odkn": {
+        "anyOf": [
+          { "type": "null" },
+          { "$ref": "#/$defs/bundleXOdkn" }
+        ]
+      }
     }
   },
   "$defs": {
@@ -17,94 +38,267 @@
       "type": "string",
       "enum": ["generic", "data", "service", "metric", "computation"]
     },
+    "httpOrHttpsIri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?(\\?[^\\s#]*)?(#[^\\s]*)?$"
+    },
+    "prefixBaseUri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?(#)?$"
+    },
+    "refValue": {
+      "anyOf": [
+        { "$ref": "#/$defs/httpOrHttpsIri" },
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[^\\s\\x00-\\x1f\\x7f]+$",
+          "not": {
+            "anyOf": [
+              { "pattern": "^(http|https|urn|mailto|file|data|javascript|ftp):" },
+              { "pattern": "(:|/)\\.\\.($|/)" }
+            ]
+          }
+        }
+      ]
+    },
+    "bundlePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f]+$",
+      "not": {
+        "anyOf": [
+          { "pattern": "(^|/)\\.\\.($|/)" },
+          { "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:" }
+        ]
+      }
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "rfc3339DateTime": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "isoDuration": {
+      "type": "string",
+      "pattern": "^P([0-9]+Y)?([0-9]+M)?([0-9]+W)?([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$",
+      "not": {
+        "anyOf": [
+          { "enum": ["P", "PT"] },
+          { "pattern": "T$" }
+        ]
+      }
+    },
     "bundleXOdkn": {
       "type": "object",
       "description": "Profile configuration placed under x-odkn in the bundle root index.md.",
       "properties": {
         "base_uri": {
-          "type": "string",
-          "format": "uri",
-          "pattern": "^https?://"
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/prefixBaseUri" }
+          ]
         },
         "prefixes": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "pattern": "^(?!(http|https|urn|mailto|file|data)$)[a-z][a-z0-9_-]*$"
-          },
-          "additionalProperties": {
-            "type": "string",
-            "format": "uri",
-            "pattern": "^https?://"
-          }
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "not": {
+                  "enum": ["http", "https", "urn", "mailto", "file", "data", "javascript", "ftp"]
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/prefixBaseUri"
+              }
+            }
+          ]
         },
         "type_map": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/typeCategory"
-          }
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/typeCategory"
+              }
+            }
+          ]
         }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["class"] },
+          { "required": ["metadata"] },
+          { "required": ["contracts"] },
+          { "required": ["lineage"] },
+          { "required": ["relations"] },
+          { "required": ["drift"] },
+          { "required": ["labels"] },
+          { "required": ["in_series"] },
+          { "required": ["distributions"] }
+        ]
       },
       "additionalProperties": true
     },
     "locator": {
       "type": "object",
-      "description": "Dual-pointer reference: local bundle path (OKF §6.2), dereferenceable HTTPS URI / CURIE ref, or both.",
+      "description": "Dual-pointer reference: local bundle path (OKF §6.2), dereferenceable HTTPS/CURIE ref, or both.",
       "properties": {
         "path": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/bundlePath" }
+          ]
         },
         "ref": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^(https?://|[a-z][a-z0-9_-]*:)"
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/refValue" }
+          ]
         },
         "sha256": {
-          "type": "string",
-          "pattern": "^[a-fA-F0-9]{64}$"
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/sha256Hex" }
+          ]
         },
         "etag": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "title": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         }
       },
       "anyOf": [
-        { "required": ["path"] },
-        { "required": ["ref"] }
+        { "required": ["path"], "properties": { "path": { "$ref": "#/$defs/bundlePath" } } },
+        { "required": ["ref"], "properties": { "ref": { "$ref": "#/$defs/refValue" } } }
       ]
+    },
+    "skosLabels": {
+      "type": "object",
+      "description": "Lexical SKOS labels for Ontology-Grounded RAG (OG-RAG) and multilingual disambiguation.",
+      "properties": {
+        "pref_label": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 },
+            {
+              "type": "object",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          ]
+        },
+        "alt_label": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "driftState": {
+      "type": "object",
+      "description": "Automated CI drift check state separated from OKF human verification and stale_after.",
+      "properties": {
+        "checked_at": { "$ref": "#/$defs/rfc3339DateTime" },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "drifted", "network_error", "skipped_deprecated"]
+        },
+        "target_sha256": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/sha256Hex" }
+          ]
+        },
+        "etag": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        }
+      },
+      "required": ["checked_at", "status"],
+      "additionalProperties": true
     },
     "metadataEntry": {
       "allOf": [{ "$ref": "#/$defs/locator" }],
       "properties": {
         "standard": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^[a-z0-9][a-z0-9._-]*/[a-zA-Z0-9._-]+$"
         },
         "format": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "publisher": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string", "minLength": 1 },
-            "ref": { "type": "string", "minLength": 1 }
-          },
-          "required": ["name"],
-          "additionalProperties": true
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "ref": {
+                  "anyOf": [
+                    { "type": "null" },
+                    { "$ref": "#/$defs/refValue" }
+                  ]
+                }
+              },
+              "required": ["name"],
+              "additionalProperties": true
+            }
+          ]
         },
         "license": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "source_adapter": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         }
       },
       "required": ["standard"],
@@ -115,18 +309,25 @@
       "properties": {
         "standard": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^[a-z0-9][a-z0-9._-]*/[a-zA-Z0-9._-]+$"
         },
         "format": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "sla": {
-          "type": "object",
-          "properties": {
-            "freshness": { "type": "string", "minLength": 1 }
-          },
-          "additionalProperties": true
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "freshness": { "$ref": "#/$defs/isoDuration" }
+              },
+              "additionalProperties": true
+            }
+          ]
         }
       },
       "required": ["standard"],
@@ -136,34 +337,40 @@
       "allOf": [{ "$ref": "#/$defs/locator" }],
       "properties": {
         "standard": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-zA-Z0-9._-]+$" }
+          ]
         },
         "relation": {
-          "type": "string",
-          "enum": [
-            "prov:wasDerivedFrom",
-            "prov:wasGeneratedBy",
-            "prov:used"
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^prov:[a-zA-Z][a-zA-Z0-9_-]*$" },
+            { "$ref": "#/$defs/refValue" }
           ]
         },
         "engine": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "job": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
         },
         "repository": {
-          "type": "string",
-          "format": "uri",
-          "pattern": "^https?://"
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/httpOrHttpsIri" }
+          ]
         }
       },
       "anyOf": [
-        { "required": ["standard"] },
-        { "required": ["relation"] }
+        { "required": ["standard"], "properties": { "standard": { "type": "string", "minLength": 1 } } },
+        { "required": ["relation"], "properties": { "relation": { "type": "string", "minLength": 1 } } }
       ],
       "additionalProperties": true
     },
@@ -171,24 +378,62 @@
       "allOf": [{ "$ref": "#/$defs/locator" }],
       "properties": {
         "predicate": {
-          "type": "string",
-          "enum": [
-            "skos:broader",
-            "skos:narrower",
-            "skos:related",
-            "skos:exactMatch",
-            "skos:closeMatch",
-            "skos:broadMatch",
-            "skos:narrowMatch",
-            "skos:relatedMatch"
+          "anyOf": [
+            { "type": "string", "pattern": "^skos:[a-zA-Z][a-zA-Z0-9_-]*$" },
+            { "$ref": "#/$defs/refValue" }
           ]
         },
         "concept_scheme": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/refValue" }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/skosLabels" }
+          ]
         }
       },
       "required": ["predicate"],
+      "additionalProperties": true
+    },
+    "seriesRef": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "position": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 },
+            { "type": "integer" }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "distributionEntry": {
+      "allOf": [{ "$ref": "#/$defs/locator" }],
+      "properties": {
+        "media_type": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        },
+        "format": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        },
+        "byte_size": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 0 }
+          ]
+        }
+      },
       "additionalProperties": true
     },
     "conceptXOdkn": {
@@ -196,44 +441,72 @@
       "description": "ODKN extension envelope placed under x-odkn in a concept document.",
       "properties": {
         "class": {
-          "$ref": "#/$defs/typeCategory"
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/typeCategory" }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/skosLabels" }
+          ]
+        },
+        "in_series": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/seriesRef" } },
+            { "$ref": "#/$defs/seriesRef" }
+          ]
+        },
+        "distributions": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/distributionEntry" } },
+            { "$ref": "#/$defs/distributionEntry" }
+          ]
         },
         "metadata": {
-          "oneOf": [
-            {
-              "type": "array",
-              "items": { "$ref": "#/$defs/metadataEntry" }
-            },
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/metadataEntry" } },
             { "$ref": "#/$defs/metadataEntry" }
           ]
         },
         "contracts": {
-          "oneOf": [
-            {
-              "type": "array",
-              "items": { "$ref": "#/$defs/contractEntry" }
-            },
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/contractEntry" } },
             { "$ref": "#/$defs/contractEntry" }
           ]
         },
         "lineage": {
-          "oneOf": [
-            {
-              "type": "array",
-              "items": { "$ref": "#/$defs/lineageEntry" }
-            },
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/lineageEntry" } },
             { "$ref": "#/$defs/lineageEntry" }
           ]
         },
         "relations": {
-          "oneOf": [
-            {
-              "type": "array",
-              "items": { "$ref": "#/$defs/relationEntry" }
-            },
+          "anyOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/relationEntry" } },
             { "$ref": "#/$defs/relationEntry" }
           ]
+        },
+        "drift": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/driftState" }
+          ]
         }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["base_uri"] },
+          { "required": ["prefixes"] },
+          { "required": ["type_map"] }
+        ]
       },
       "additionalProperties": true
     }

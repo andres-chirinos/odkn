@@ -15,6 +15,12 @@ sources:
     author: "org:publications-office-eu"
     last_modified: "2026-01-15T00:00:00Z"
 x-odkn:
+  labels:
+    pref_label:
+      es: Transporte urbano
+      en: Urban transport
+    alt_label:
+      es: [Movilidad colectiva, Transporte público municipal]
   metadata:
     - standard: skos/2009
       ref: https://datos.lapaz.bo/vocab/transporte-urbano.jsonld
@@ -22,6 +28,8 @@ x-odkn:
     - predicate: skos:exactMatch
       ref: eurovoc:4514
       concept_scheme: global:vocab/transporte-urbano
+    - predicate: skos:relatedMatch
+      ref: dcat:Theme
     - predicate: skos:narrower
       path: /datasets/rutas-puma.md
     - predicate: skos:related

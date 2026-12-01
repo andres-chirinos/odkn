@@ -10,6 +10,7 @@ x-odkn:
     ine: https://datos.ine.gob.bo/okf/
     global: https://odkn.org/vocab/
     eurovoc: http://eurovoc.europa.eu/
+    dcat: http://www.w3.org/ns/dcat#
   type_map:
     "Tabla Municipal": data
 ---
