@@ -62,10 +62,6 @@ x-odkn:
       ref: global:gtfs/routes
     - predicate: skos:relatedMatch
       ref: ine:censo/poblacion-distritos
-  drift:
-    checked_at: "2026-11-30T12:15:00Z"
-    status: ok
-    target_sha256: 6d793ddae3465b2cfd4e64b011d1e9760cc81dd632c01d550ff6f2ed61aaaa16
 ---
 
 # Schema
@@ -80,6 +76,6 @@ x-odkn:
 
 - Este dataset sirve como fuente tabular autoritativa para [la API de rutas](../services/rutas-api.md) y forma parte del concepto [Transporte Urbano](../concepts/transporte-urbano.md).
 - En lecturas locales y MCP, los consumidores resuelven primero `./rutas-puma.odcs.yaml` y `./rutas-puma.datapackage.json`.
-- El SLA de frescura (`P7D`) vive únicamente en `./rutas-puma.odcs.yaml` para evitar duplicación; el estado de chequeo CI se registra en `x-odkn.drift` sin alterar `verified`.
+- El SLA de frescura (`P7D`) vive únicamente en `./rutas-puma.odcs.yaml` para evitar duplicación; el estado de chequeo CI se registra externamente en `refs/heads/odkn-drift` (materializado en `.odkn/drift/datasets/rutas-puma.json`) sin alterar `verified`.
 
 [^ckan-pkg]: Paquete CKAN de rutas municipales

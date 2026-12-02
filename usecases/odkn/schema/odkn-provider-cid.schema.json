@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-provider-cid-v0.3.json",
+  "title": "ODKN v0.3 W3C CID v1.0 Provider, Registry Manifest, and Node Trust Config Schema",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/trust/providers/<provider_id>.cid.json, remote registry manifest, and ~/.config/odkn/trust_providers.yaml.",
+  "oneOf": [
+    { "$ref": "#/$defs/providerCid" },
+    { "$ref": "#/$defs/registryManifest" },
+    { "$ref": "#/$defs/nodeTrustConfig" }
+  ],
+  "$defs": {
+    "providerId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "signerRole": {
+      "type": "string",
+      "enum": ["concept_signer", "bundle_maintainer"]
+    },
+    "providerCid": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "controller": { "type": "string", "minLength": 1 },
+        "verificationMethod": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "minLength": 1 },
+              "controller": { "type": "string", "minLength": 1 }
+            },
+            "required": ["id", "type", "controller"],
+            "additionalProperties": true
+          }
+        },
+        "assertionMethod": { "type": "array" },
+        "x-odkn-provider": {
+          "type": "object",
+          "properties": {
+            "provider_id": { "$ref": "#/$defs/providerId" },
+            "provider_type": {
+              "type": "string",
+              "enum": ["localpubkey", "github", "x509", "oidcsession", "did-webvh", "gittuf"]
+            },
+            "entity_type": {
+              "type": "string",
+              "enum": ["individual", "institution", "automation"]
+            }
+          },
+          "required": ["provider_id", "provider_type"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "verificationMethod", "x-odkn-provider"],
+      "additionalProperties": true
+    },
+    "registryManifest": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string", "const": "0.3" },
+        "version": { "type": "integer", "minimum": 1 },
+        "expires_at": { "type": "string", "minLength": 1 },
+        "providers": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/providerId" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string", "format": "uri" },
+              "sha256": { "$ref": "#/$defs/sha256Hex" }
+            },
+            "required": ["url", "sha256"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schema_version", "version", "expires_at", "providers"],
+      "additionalProperties": true
+    },
+    "nodeTrustConfig": {
+      "type": "object",
+      "properties": {
+        "registry_url": { "type": "string" },
+        "root_sha256": { "$ref": "#/$defs/sha256Hex" },
+        "providers": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/providerId" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "entity_type": { "type": "string", "enum": ["individual", "institution", "automation"] },
+              "roles": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/signerRole" }
+              },
+              "public_keys": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "revoked": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "root_sha256": { "$ref": "#/$defs/sha256Hex" }
+            },
+            "required": ["enabled"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
