@@ -188,3 +188,14 @@ def test_serialize_keeps_timestamp_quoting():
     new = OKFDocument(frontmatter={"type": "x", "stale_after": "2026-09-23"})
     assert "stale_after: '2026-09-23'" in new.serialize()
 
+
+def test_parse_rejects_duplicate_yaml_keys():
+    src = "---\ntype: Dataset\ntitle: First\ntitle: Second\n---\n\nBody.\n"
+    with pytest.raises(OKFDocumentError, match="Duplicate YAML key"):
+        OKFDocument.parse(src)
+
+    nested = "---\ntype: Dataset\nx-odkn:\n  class: data\n  class: service\n---\n\nBody.\n"
+    with pytest.raises(OKFDocumentError, match="Duplicate YAML key"):
+        OKFDocument.parse(nested)
+
+

@@ -129,3 +129,18 @@ def test_regenerate_keeps_root_index_frontmatter(tmp_path: Path):
     root_index = (root / "index.md").read_text(encoding="utf-8")
     assert root_index.startswith(frontmatter + "\n# Subdirectories")
     assert "# Old listing" not in root_index
+
+
+def test_regenerate_ignores_hidden_directories_and_files(tmp_path: Path):
+    root = tmp_path / "bundle"
+    _write_doc(root / "tables" / "users.md", "BigQuery Table", "users", "Per-user dimension.")
+    _write_doc(root / ".odkn" / "notes.md", "Concept", "internal", "Must be ignored.")
+    _write_doc(root / ".hidden.md", "Concept", "hidden", "Must be ignored.")
+
+    regenerate_indexes(root, model="stub", synthesize=_stub_synth)
+
+    root_index = (root / "index.md").read_text(encoding="utf-8")
+    assert ".odkn" not in root_index
+    assert ".hidden" not in root_index
+    assert not (root / ".odkn" / "index.md").exists()
+
