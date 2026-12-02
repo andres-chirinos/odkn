@@ -67,6 +67,8 @@ def _root_frontmatter(index_path: Path) -> str:
 def _directories_to_index(bundle_root: Path) -> list[Path]:
     dirs: set[Path] = set()
     for md in bundle_root.rglob("*.md"):
+        if any(part.startswith(".") for part in md.relative_to(bundle_root).parts):
+            continue
         cur = md.parent
         while cur != bundle_root.parent:
             dirs.add(cur)
@@ -98,7 +100,7 @@ def regenerate_indexes(
         entries: list[tuple[str, str, str, str]] = []
 
         for child in sorted(directory.iterdir()):
-            if child.name == _INDEX_FILE:
+            if child.name == _INDEX_FILE or child.name.startswith("."):
                 continue
             if child.is_file() and child.suffix == ".md":
                 doc = _load_doc(child)

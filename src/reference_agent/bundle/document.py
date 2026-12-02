@@ -46,14 +46,24 @@ _DATE_TIME_RE = re.compile(
 
 
 class _Loader(yaml.SafeLoader):
-    """SafeLoader that leaves timestamps as the text the author wrote.
+    """SafeLoader that leaves timestamps as the text the author wrote and refuses duplicate keys.
 
     PyYAML implements YAML 1.1, whose implicit resolvers turn a value like
     `2026-06-30T14:00:00Z` into a `datetime`. Dumping it back yields
     `2026-06-30 14:00:00+00:00`, so a parse/serialize round-trip silently
     rewrites the author's frontmatter. Dropping the resolver keeps every
-    value a string, matching the YAML 1.2 core schema.
+    value a string, matching the YAML 1.2 core schema. OKF §4 also forbids
+    duplicate YAML keys, which PyYAML would otherwise accept silently.
     """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise OKFDocumentError(f"Duplicate YAML key: {key!r}")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
 
 
 _Loader.yaml_implicit_resolvers = _RESOLVERS_WITHOUT_TIMESTAMP

@@ -235,3 +235,22 @@ def test_trust_signals_appear_in_graph_payload(tmp_path: Path):
 def test_raises_when_bundle_missing(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         generate_visualization(tmp_path / "nope", tmp_path / "viz.html")
+
+
+def test_hidden_directories_and_files_are_not_concepts(tmp_path: Path):
+    bundle = tmp_path / "bundle"
+    _make_bundle(bundle)
+    _write(
+        bundle / ".odkn" / "attestations" / "note.md",
+        "---\ntype: Concept\ntitle: Internal\n---\nHidden.",
+    )
+    _write(
+        bundle / ".hidden.md",
+        "---\ntype: Concept\ntitle: Hidden\n---\nHidden.",
+    )
+    out = tmp_path / "viz.html"
+    generate_visualization(bundle, out)
+    data = _extract_bundle_data(out.read_text(encoding="utf-8"))
+    ids = {n["data"]["id"] for n in data["nodes"]}
+    assert not any(cid.startswith(".") or "/." in cid for cid in ids)
+

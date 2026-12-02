@@ -111,7 +111,9 @@ def _extract_links(body: str, doc_dir: Path, bundle_root: Path) -> list[str]:
 def _walk_concepts(bundle_root: Path) -> list[Concept]:
     concepts: list[Concept] = []
     for md_path in sorted(bundle_root.rglob("*.md")):
-        # Reserved files are not concepts (OKF v0.3 §3.1).
+        # Hidden directories/files (OKF v0.3 §3.2) and reserved files (§3.1) are not concepts.
+        if any(part.startswith(".") for part in md_path.relative_to(bundle_root).parts):
+            continue
         if md_path.name in (_INDEX_NAME, _LOG_NAME):
             continue
         rel = md_path.relative_to(bundle_root).with_suffix("")
