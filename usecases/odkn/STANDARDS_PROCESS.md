@@ -35,7 +35,7 @@ Draft -> Proposed -> Implemented -> Normative -> Deprecated
 | :--- | :--- | :--- |
 | **`Draft`** | Propuesta técnica en exploración o revisión inicial. | Creación del documento en `docs/designs/` con plantilla estándar. |
 | **`Proposed`** | Diseño revisado y acordado para implementación. | Aprobación del diseño incluyendo sección obligatoria **Security & Privacy Considerations**. |
-| **`Implemented`** | Implementado y verificado en la referencia Go (`usecases/odkn/go/`). | Pruebas unitarias (`go test -race ./...`), compilación estática (`CGO_ENABLED=0`) y casos correspondientes en `usecases/odkn/conformance/suite.json` en verde. |
+| **`Implemented`** | Implementado y verificado en la referencia Python (`usecases/odkn/python/`). | Pruebas unitarias (`pytest`), linter (`ruff check`) y casos correspondientes en `usecases/odkn/conformance/suite.json` en verde. |
 | **`Normative`** | Parte estable del perfil ODKN v0.3 / v1.0. | Reglas y códigos incorporados en [`usecases/odkn/README.md`](./README.md), decisión registrada en tabla ADR (`D*`), y cumplimiento de criterios de graduación (§5). |
 | **`Deprecated`** | Reemplazado por una especificación posterior. | Referencia explícita al documento sucesor y estrategia de migración/compatibilidad. |
 
@@ -58,7 +58,7 @@ Para equilibrar interoperabilidad real con velocidad de iteración:
 1. **ODKN Core** (frontmatter `x-odkn`, validación estructural, firmas DSSE v1.0 / `localpubkey`, verificación offline, y visibilidad FIRST TLP 2.0):
    - Para promover de `0.x` a `1.0` `Normative`, `MUST` contar con:
      - Suite *golden* de conformidad independiente del lenguaje (`usecases/odkn/conformance/suite.json`) con casos positivos y negativos deterministas.
-     - Al menos **2 implementaciones independientes** (p. ej. `usecases/odkn/go/` y un validador independiente en Python/Rust/TS) que pasen el 100% de los casos del tier `core` y `visibility`.
+     - Al menos **2 implementaciones independientes** (p. ej. `usecases/odkn/python/` y un validador independiente en TypeScript/Rust/Go) que pasen el 100% de los casos del tier `core` y `visibility`.
 2. **Extensiones y Perfiles Institucionales** (Capa 2 `.odkn/access/`, Capa 3 `.odkn/policy/`, proveedores `firmadigital.bo` / `oidcsession` / `did-webvh`, `gittuf`, proyecciones RDF/SHACL):
    - Pueden alcanzar estado `Implemented` y `Normative` dentro de `0.x` con **1 implementación de referencia verificada** más vectores de conformidad en `usecases/odkn/conformance/suite.json` (`suite_tier` específico) y revisión de seguridad documentada.
 
