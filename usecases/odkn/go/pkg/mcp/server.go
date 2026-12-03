@@ -27,12 +27,19 @@ type ServerOptions struct {
 	NodeConfig *odkn.NodeTrustConfig
 	Registry   *providers.Registry
 	NowFunc    func() time.Time
+	ErrWriter  io.Writer
 }
+
+const uniformMCPErrorMessage = "resource unavailable or unauthorized"
 
 type cachedConcept struct {
 	Report           *odkn.VerificationReport
 	Body             string
 	Title            string
+	EffectiveTLP     string
+	Restricted       bool
+	AllowExternalLLM bool
+	PolicyCorrupted  bool
 	RecheckAt        time.Time
 	AccessDescriptor *odkn.AccessDescriptor
 	AccessReport     *odkn.VerificationReport
@@ -49,10 +56,12 @@ type Server struct {
 	isImmutable bool
 	cleanup     func() error
 
-	mu          sync.RWMutex
-	epochStamp  string
-	cache       map[string]*cachedConcept
-	initialized bool
+	mu               sync.RWMutex
+	epochStamp       string
+	bundleTLPCeiling string
+	bundleRestricted bool
+	cache            map[string]*cachedConcept
+	initialized      bool
 }
 
 // NewServer initializes an offline MCP Server over a directory or immutable tarball/zip bundle.
@@ -104,6 +113,24 @@ func (s *Server) reload() error {
 	if err != nil {
 		return err
 	}
+	for _, bf := range res.BundleFindings {
+		if bf.Subcode == "INDEX_SIG_INVALID" && bf.Severity == odkn.SeverityError {
+			return fmt.Errorf("bundle rejected fail-closed: %s (%s)", bf.Subcode, bf.Message)
+		}
+	}
+
+	var bundleCeiling string
+	if rawIdx, err := fs.ReadFile(s.bundleFS, "index.md"); err == nil {
+		if idxDoc, err := okf.ParseDocument(rawIdx); err == nil {
+			if rawC, present := odkn.ExtractBundleTLPCeiling(idxDoc.Frontmatter); present {
+				if canon, _, ok := odkn.ParseTLP(rawC); ok {
+					bundleCeiling = canon
+				}
+			}
+		}
+	}
+	bundleRestricted := odkn.IsRestrictedTLP(bundleCeiling)
+
 	concepts, err := okf.WalkConceptsFS(s.bundleFS)
 	if err != nil {
 		return err
@@ -118,10 +145,22 @@ func (s *Server) reload() error {
 		title, _ := c.Doc.Frontmatter["title"].(string)
 		recheck := computeRecheckAt(c.Doc.Frontmatter, res.SnapshotValidEnd, rep.VerifiedAttributions)
 
+		validTLPs, _ := odkn.ExtractTLPTags(c.Doc.Frontmatter)
+		effectiveTLP := bundleCeiling
+		highestRank := 0
+		for _, t := range validTLPs {
+			if r := odkn.TLPRank(t); r > highestRank {
+				highestRank = r
+				effectiveTLP = t
+			}
+		}
+
 		entry := &cachedConcept{
 			Report:         rep,
 			Body:           c.Doc.Body,
 			Title:          title,
+			EffectiveTLP:   effectiveTLP,
+			Restricted:     bundleRestricted || odkn.IsRestrictedTLP(effectiveTLP),
 			RecheckAt:      recheck,
 			AccessReport:   res.AccessReports[c.ConceptID],
 			PolicyReport:   res.PolicyReports[c.ConceptID],
@@ -139,11 +178,24 @@ func (s *Server) reload() error {
 				entry.AccessDescriptor = &acc
 			}
 		}
-		if rawPol, err := fs.ReadFile(s.bundleFS, path.Join(".odkn/policy", c.ConceptID+".policy.json")); err == nil {
-			var pol odkn.GovernanceHint
-			if json.Unmarshal(rawPol, &pol) == nil {
-				entry.GovernanceHint = &pol
+		policyPath := path.Join(".odkn/policy", c.ConceptID+".policy.json")
+		if _, statErr := fs.Stat(s.bundleFS, policyPath); statErr == nil {
+			rawPol, readErr := fs.ReadFile(s.bundleFS, policyPath)
+			if readErr != nil {
+				entry.PolicyCorrupted = true
+			} else {
+				var pol odkn.GovernanceHint
+				if json.Unmarshal(rawPol, &pol) != nil {
+					entry.PolicyCorrupted = true
+				} else {
+					entry.GovernanceHint = &pol
+				}
 			}
+		}
+		if entry.GovernanceHint != nil && entry.DegradedLayers["policy"] == "" && !entry.PolicyCorrupted {
+			entry.AllowExternalLLM = entry.GovernanceHint.ClientGuardrails.AllowExternalLLMContext
+		} else {
+			entry.AllowExternalLLM = odkn.TLPRank(entry.EffectiveTLP) < odkn.TLPRank(odkn.TLPGreen)
 		}
 		if rep.ObservedAttestation != nil {
 			for _, d := range rep.ObservedAttestation.Distributions {
@@ -157,6 +209,8 @@ func (s *Server) reload() error {
 
 	s.mu.Lock()
 	s.cache = nextCache
+	s.bundleTLPCeiling = bundleCeiling
+	s.bundleRestricted = bundleRestricted
 	s.epochStamp = s.computeDirEpoch()
 	s.initialized = true
 	s.mu.Unlock()
@@ -217,7 +271,43 @@ func (s *Server) ensureFresh(conceptID string) error {
 	return nil
 }
 
-// GetConcept returns the trust report and content for a concept, applying --min-trust enforcement.
+// canServeConcept is the unified fail-closed gate shared by ListConcepts, GetConcept, and get_trust_report.
+// It never trusts the contents of a degraded or corrupted .policy.json to classify a concept as unrestricted.
+func (s *Server) canServeConcept(entry *cachedConcept) (bool, string) {
+	if entry == nil || entry.Report == nil {
+		return false, "concept unavailable"
+	}
+	if !passesMinTrust(entry.Report, s.opts.MinTrust) {
+		return false, fmt.Sprintf("concept %q does not satisfy --min-trust %s", entry.Report.ConceptID, s.opts.MinTrust)
+	}
+	policyDegraded := entry.DegradedLayers["policy"] == "ODKN-E007" || entry.PolicyCorrupted
+	if policyDegraded && (s.opts.MinTrust != "discovery" || entry.Restricted) {
+		return false, fmt.Sprintf("concept %q blocked fail-closed: policy layer degraded or unreadable", entry.Report.ConceptID)
+	}
+	return true, ""
+}
+
+func (s *Server) isUniformErrorMode() bool {
+	s.mu.RLock()
+	restricted := s.bundleRestricted
+	s.mu.RUnlock()
+	return (s.opts.MinTrust != "" && s.opts.MinTrust != "discovery") || restricted
+}
+
+func (s *Server) formatToolError(toolName, conceptID string, err error) string {
+	if s.opts.ErrWriter != nil && err != nil {
+		fmt.Fprintf(s.opts.ErrWriter, "odkn-mcp %s(%q): %v\n", toolName, conceptID, err)
+	}
+	if s.isUniformErrorMode() {
+		return uniformMCPErrorMessage
+	}
+	if err == nil {
+		return uniformMCPErrorMessage
+	}
+	return err.Error()
+}
+
+// GetConcept returns the trust report and content for a concept, applying --min-trust and fail-closed enforcement.
 func (s *Server) GetConcept(conceptID string) (*odkn.VerificationReport, string, error) {
 	if err := s.ensureFresh(conceptID); err != nil {
 		return nil, "", err
@@ -228,8 +318,8 @@ func (s *Server) GetConcept(conceptID string) (*odkn.VerificationReport, string,
 	if !ok {
 		return nil, "", fmt.Errorf("concept %q not found", conceptID)
 	}
-	if !passesMinTrust(entry.Report, s.opts.MinTrust) {
-		return entry.Report, "", fmt.Errorf("concept %q does not satisfy --min-trust %s", conceptID, s.opts.MinTrust)
+	if ok, reason := s.canServeConcept(entry); !ok {
+		return entry.Report, "", fmt.Errorf("%s", reason)
 	}
 	return entry.Report, entry.Body, nil
 }
@@ -362,7 +452,7 @@ func passesDescriptorMinTrust(rep *odkn.VerificationReport, minTrust string, req
 	}
 }
 
-// ListConcepts returns all concept IDs satisfying --min-trust.
+// ListConcepts returns all concept IDs satisfying --min-trust and fail-closed policy checks.
 func (s *Server) ListConcepts() []string {
 	if !s.isImmutable {
 		_ = s.ensureFresh("")
@@ -371,7 +461,7 @@ func (s *Server) ListConcepts() []string {
 	defer s.mu.RUnlock()
 	var ids []string
 	for id, entry := range s.cache {
-		if passesMinTrust(entry.Report, s.opts.MinTrust) {
+		if ok, _ := s.canServeConcept(entry); ok {
 			ids = append(ids, id)
 		}
 	}
@@ -416,10 +506,22 @@ func (s *Server) ServeStdio(r io.Reader, w io.Writer) error {
 		resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 		switch req.Method {
 		case "initialize":
+			s.mu.RLock()
+			ceiling := s.bundleTLPCeiling
+			restricted := s.bundleRestricted
+			s.mu.RUnlock()
 			resp["result"] = map[string]any{
 				"protocolVersion": "2024-11-05",
 				"serverInfo":      map[string]any{"name": "odkn-mcp", "version": "0.3.0"},
-				"capabilities":    map[string]any{"tools": map[string]any{}},
+				"capabilities": map[string]any{
+					"tools": map[string]any{},
+					"experimental": map[string]any{
+						"odkn": map[string]any{
+							"bundle_tlp_ceiling": ceiling,
+							"restricted":         restricted,
+						},
+					},
+				},
 			}
 		case "tools/list":
 			resp["result"] = map[string]any{
@@ -444,21 +546,34 @@ func (s *Server) ServeStdio(r io.Reader, w io.Writer) error {
 				cid, _ := call.Arguments["concept_id"].(string)
 				rep, body, err := s.GetConcept(cid)
 				if err != nil {
-					resp["error"] = map[string]any{"code": -32000, "message": err.Error()}
+					resp["error"] = map[string]any{"code": -32000, "message": s.formatToolError(call.Name, cid, err)}
 				} else if call.Name == "get_trust_report" {
 					resp["result"] = rep
 				} else {
+					s.mu.RLock()
+					entry := s.cache[cid]
+					var tlp string
+					var restricted, allowLLM bool
+					if entry != nil {
+						tlp = entry.EffectiveTLP
+						restricted = entry.Restricted
+						allowLLM = entry.AllowExternalLLM
+					}
+					s.mu.RUnlock()
 					resp["result"] = map[string]any{
-						"report":          rep,
-						"body":            body,
-						"degraded_layers": s.GetConceptDegradedLayers(cid),
+						"report":                     rep,
+						"body":                       body,
+						"degraded_layers":            s.GetConceptDegradedLayers(cid),
+						"tlp":                        tlp,
+						"restricted":                 restricted,
+						"allow_external_llm_context": allowLLM,
 					}
 				}
 			case "get_access_descriptor":
 				cid, _ := call.Arguments["concept_id"].(string)
 				out, err := s.GetAccessDescriptor(cid)
 				if err != nil {
-					resp["error"] = map[string]any{"code": -32000, "message": err.Error()}
+					resp["error"] = map[string]any{"code": -32000, "message": s.formatToolError(call.Name, cid, err)}
 				} else {
 					resp["result"] = out
 				}
@@ -466,7 +581,7 @@ func (s *Server) ServeStdio(r io.Reader, w io.Writer) error {
 				cid, _ := call.Arguments["concept_id"].(string)
 				out, err := s.GetGovernanceHint(cid)
 				if err != nil {
-					resp["error"] = map[string]any{"code": -32000, "message": err.Error()}
+					resp["error"] = map[string]any{"code": -32000, "message": s.formatToolError(call.Name, cid, err)}
 				} else {
 					resp["result"] = out
 				}

@@ -25,6 +25,7 @@ var (
 func validateAccessAndGovernanceFS(
 	bundleFS fs.FS,
 	concepts []okf.ConceptEntry,
+	conceptTLPByID map[string]string,
 	accessSchema *jsonschema.Schema,
 	policySchema *jsonschema.Schema,
 	manifestSchema *jsonschema.Schema,
@@ -46,7 +47,7 @@ func validateAccessAndGovernanceFS(
 
 		if hasPolicy {
 			if rawPolicy, err := fs.ReadFile(bundleFS, policyPath); err == nil {
-				findings = append(findings, validateConceptPolicy(bundleFS, c, policyPath, rawPolicy, policySchema)...)
+				findings = append(findings, validateConceptPolicy(bundleFS, c, policyPath, rawPolicy, policySchema, conceptTLPByID[c.ConceptID])...)
 			}
 		}
 	}
@@ -282,6 +283,7 @@ func validateConceptPolicy(
 	policyPath string,
 	raw []byte,
 	schema *jsonschema.Schema,
+	effectiveTLP string,
 ) []odkn.Finding {
 	var findings []odkn.Finding
 
@@ -386,6 +388,31 @@ func validateConceptPolicy(
 				}
 			}
 		}
+	}
+
+	// ODKN-E012: Cross-consistency between FIRST TLP 2.0 effective classification and Layer 3 policy hints.
+	tlpRank := odkn.TLPRank(effectiveTLP)
+	isRestrictedTier := hint.AccessTierHint == "L2" || hint.AccessTierHint == "L3"
+	isOpenTier := hint.AccessTierHint == "L0" || hint.AccessTierHint == "L1"
+	if hint.ClientGuardrails.AllowExternalLLMContext && (isRestrictedTier || tlpRank >= odkn.TLPRank(odkn.TLPGreen)) {
+		findings = append(findings, odkn.Finding{
+			Code:      "ODKN-E012",
+			Subcode:   "POLICY_LLM_CONTEXT_VIOLATION",
+			Severity:  odkn.SeverityError,
+			ConceptID: c.ConceptID,
+			Path:      policyPath,
+			Message:   fmt.Sprintf("allow_external_llm_context must be false for tier %q / effective TLP %q", hint.AccessTierHint, effectiveTLP),
+		})
+	}
+	if (tlpRank >= odkn.TLPRank(odkn.TLPAmber) && isOpenTier) || (effectiveTLP == odkn.TLPClear && isRestrictedTier) {
+		findings = append(findings, odkn.Finding{
+			Code:      "ODKN-E012",
+			Subcode:   "POLICY_TIER_TLP_MISMATCH",
+			Severity:  odkn.SeverityError,
+			ConceptID: c.ConceptID,
+			Path:      policyPath,
+			Message:   fmt.Sprintf("access_tier_hint %q contradicts effective TLP %q", hint.AccessTierHint, effectiveTLP),
+		})
 	}
 
 	return findings

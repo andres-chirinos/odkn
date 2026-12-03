@@ -2,6 +2,7 @@ package odkn
 
 import (
 	"encoding/json"
+	"sort"
 	"time"
 )
 
@@ -22,6 +23,26 @@ type Finding struct {
 	ConceptID string   `json:"concept_id,omitempty"`
 	Path      string   `json:"path,omitempty"`
 	Message   string   `json:"message"`
+}
+
+// SortFindings sorts diagnostics deterministically by (Path, Code, Subcode, Severity, Message).
+func SortFindings(findings []Finding) {
+	sort.Slice(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.Subcode != b.Subcode {
+			return a.Subcode < b.Subcode
+		}
+		if a.Severity != b.Severity {
+			return a.Severity < b.Severity
+		}
+		return a.Message < b.Message
+	})
 }
 
 // DriftStatus defines the allowed drift states for refs/heads/odkn-drift.

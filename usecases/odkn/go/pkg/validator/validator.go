@@ -114,6 +114,7 @@ func ValidateBundleFS(bundleFS fs.FS, opts Options) ([]odkn.Finding, error) {
 	}
 
 	var findings []odkn.Finding
+	var idxFrontmatter map[string]any
 	prefixes := map[string]string{}
 	typeMap := map[string]string{}
 	bundleLicense := ""
@@ -129,6 +130,7 @@ func ValidateBundleFS(bundleFS fs.FS, opts Options) ([]odkn.Finding, error) {
 				Message:  err.Error(),
 			})
 		} else {
+			idxFrontmatter = idxDoc.Frontmatter
 			if lic, ok := idxDoc.Frontmatter["license"].(string); ok {
 				bundleLicense = lic
 			}
@@ -167,12 +169,16 @@ func ValidateBundleFS(bundleFS fs.FS, opts Options) ([]odkn.Finding, error) {
 		return nil, err
 	}
 
+	_, conceptTLPByID, tlpFindings := validateTLPAndVisibility(idxFrontmatter, concepts)
+	findings = append(findings, tlpFindings...)
+
 	for _, c := range concepts {
 		findings = append(findings, validateConcept(bundleFS, c, compiled, prefixes, typeMap, bundleLicense)...)
 	}
 
-	findings = append(findings, validateAccessAndGovernanceFS(bundleFS, concepts, accessSchema, policySchema, manifestSchema)...)
+	findings = append(findings, validateAccessAndGovernanceFS(bundleFS, concepts, conceptTLPByID, accessSchema, policySchema, manifestSchema)...)
 
+	odkn.SortFindings(findings)
 	return findings, nil
 }
 

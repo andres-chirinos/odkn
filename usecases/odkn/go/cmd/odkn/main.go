@@ -60,6 +60,7 @@ func newValidateCmd() *cobra.Command {
 		requireSigned      bool
 		minTrust           string
 		nodeConfig         string
+		nowFlag            string
 		asJSON             bool
 	)
 	cmd := &cobra.Command{
@@ -87,6 +88,14 @@ func newValidateCmd() *cobra.Command {
 			}
 
 			if verifyCrypto || requireSigned {
+				var evalNow time.Time
+				if nowFlag != "" {
+					parsed, err := time.Parse(time.RFC3339, nowFlag)
+					if err != nil {
+						return fmt.Errorf("invalid --now RFC3339 timestamp %q: %w", nowFlag, err)
+					}
+					evalNow = parsed.UTC()
+				}
 				cfg, err := providers.LoadNodeTrustConfig(nodeConfig)
 				if err != nil {
 					return err
@@ -95,6 +104,7 @@ func newValidateCmd() *cobra.Command {
 					NodeConfig:    cfg,
 					RequireSigned: requireSigned,
 					MinTrust:      minTrust,
+					Now:           evalNow,
 				})
 				if err != nil {
 					return err
@@ -110,6 +120,8 @@ func newValidateCmd() *cobra.Command {
 					findings = append(findings, rep.Diagnostics...)
 				}
 			}
+
+			odkn.SortFindings(findings)
 
 			if asJSON {
 				enc := json.NewEncoder(os.Stdout)
@@ -136,6 +148,7 @@ func newValidateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&requireSigned, "require-signed", false, "Fail if any concept lacks a valid attestation")
 	cmd.Flags().StringVar(&minTrust, "min-trust", "discovery", "Minimum trust profile (discovery|production|regulated)")
 	cmd.Flags().StringVar(&nodeConfig, "trust-config", "", "Path to node trust_providers.yaml")
+	cmd.Flags().StringVar(&nowFlag, "now", "", "Fixed UTC RFC3339 evaluation timestamp for deterministic crypto verification")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output findings as JSON")
 	return cmd
 }
