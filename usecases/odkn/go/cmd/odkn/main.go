@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -32,6 +36,7 @@ func run() int {
 
 	root.AddCommand(
 		newValidateCmd(),
+		newVerifyCmd(),
 		newCheckDriftCmd(),
 		newTrustCmd(),
 		newPackCmd(),
@@ -47,12 +52,15 @@ func run() int {
 
 func newValidateCmd() *cobra.Command {
 	var (
-		schemaPath    string
-		verifyCrypto  bool
-		requireSigned bool
-		minTrust      string
-		nodeConfig    string
-		asJSON        bool
+		schemaPath         string
+		accessSchemaPath   string
+		policySchemaPath   string
+		manifestSchemaPath string
+		verifyCrypto       bool
+		requireSigned      bool
+		minTrust           string
+		nodeConfig         string
+		asJSON             bool
 	)
 	cmd := &cobra.Command{
 		Use:   "validate <bundle-path>",
@@ -66,10 +74,13 @@ func newValidateCmd() *cobra.Command {
 			defer cleanup()
 
 			findings, err := validator.ValidateBundleFS(bfs, validator.Options{
-				SchemaPath:    schemaPath,
-				VerifyCrypto:  verifyCrypto,
-				RequireSigned: requireSigned,
-				MinTrust:      minTrust,
+				SchemaPath:         schemaPath,
+				AccessSchemaPath:   accessSchemaPath,
+				PolicySchemaPath:   policySchemaPath,
+				ManifestSchemaPath: manifestSchemaPath,
+				VerifyCrypto:       verifyCrypto,
+				RequireSigned:      requireSigned,
+				MinTrust:           minTrust,
 			})
 			if err != nil {
 				return err
@@ -92,6 +103,12 @@ func newValidateCmd() *cobra.Command {
 				for _, rep := range vres.Reports {
 					findings = append(findings, rep.Diagnostics...)
 				}
+				for _, rep := range vres.AccessReports {
+					findings = append(findings, rep.Diagnostics...)
+				}
+				for _, rep := range vres.PolicyReports {
+					findings = append(findings, rep.Diagnostics...)
+				}
 			}
 
 			if asJSON {
@@ -112,12 +129,144 @@ func newValidateCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&schemaPath, "schema", "", "Path to odkn-frontmatter.schema.json")
+	cmd.Flags().StringVar(&accessSchemaPath, "access-schema", "", "Path to odkn-access-descriptor.schema.json")
+	cmd.Flags().StringVar(&policySchemaPath, "policy-schema", "", "Path to odkn-governance-hint.schema.json")
+	cmd.Flags().StringVar(&manifestSchemaPath, "manifest-schema", "", "Path to odkn-manifest.schema.json")
 	cmd.Flags().BoolVar(&verifyCrypto, "verify", false, "Verify cryptographic attestations offline")
 	cmd.Flags().BoolVar(&requireSigned, "require-signed", false, "Fail if any concept lacks a valid attestation")
 	cmd.Flags().StringVar(&minTrust, "min-trust", "discovery", "Minimum trust profile (discovery|production|regulated)")
 	cmd.Flags().StringVar(&nodeConfig, "trust-config", "", "Path to node trust_providers.yaml")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output findings as JSON")
 	return cmd
+}
+
+type verifyConceptOutput struct {
+	ConceptReport    *odkn.VerificationReport `json:"concept_report"`
+	AccessReport     *odkn.VerificationReport `json:"access_report"`
+	PolicyReport     *odkn.VerificationReport `json:"policy_report"`
+	AccessDescriptor *odkn.AccessDescriptor   `json:"access_descriptor"`
+	GovernanceHint   *odkn.GovernanceHint     `json:"governance_hint"`
+	DegradedLayers   map[string]string        `json:"degraded_layers"`
+}
+
+func newVerifyCmd() *cobra.Command {
+	var (
+		conceptID  string
+		minTrust   string
+		nodeConfig string
+		asJSON     bool
+	)
+	cmd := &cobra.Command{
+		Use:   "verify <bundle-path>",
+		Short: "Verify a single concept and its Layer 2/3 descriptors offline for direct consumer IPC",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			code, err := executeVerify(args[0], conceptID, minTrust, nodeConfig, asJSON, os.Stdout)
+			if err != nil {
+				return err
+			}
+			if code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&conceptID, "concept", "", "Hierarchical concept_id (required)")
+	cmd.Flags().StringVar(&minTrust, "min-trust", "discovery", "Minimum trust profile (discovery|production|regulated)")
+	cmd.Flags().StringVar(&nodeConfig, "trust-config", "", "Path to node trust_providers.yaml")
+	cmd.Flags().BoolVar(&asJSON, "json", true, "Output verification payload as JSON")
+	return cmd
+}
+
+func executeVerify(bundlePath, conceptID, minTrust, nodeConfig string, asJSON bool, w io.Writer) (int, error) {
+	if conceptID == "" {
+		return 2, fmt.Errorf("--concept is required")
+	}
+	cfg, err := providers.LoadNodeTrustConfig(nodeConfig)
+	if err != nil {
+		return 2, err
+	}
+	bfs, _, cleanup, err := packager.OpenBundleFS(bundlePath)
+	if err != nil {
+		return 2, err
+	}
+	defer cleanup()
+
+	vres, err := attestation.VerifyBundleFS(bfs, attestation.VerifyOptions{
+		NodeConfig: cfg,
+		MinTrust:   minTrust,
+	})
+	if err != nil {
+		return 2, err
+	}
+
+	cRep, ok := vres.Reports[conceptID]
+	if !ok {
+		return 2, fmt.Errorf("concept %q not found", conceptID)
+	}
+	degraded := map[string]string{}
+	if d, ok := vres.DegradedLayers[conceptID]; ok {
+		for k, v := range d {
+			degraded[k] = v
+		}
+	}
+
+	out := verifyConceptOutput{
+		ConceptReport:  cRep,
+		AccessReport:   vres.AccessReports[conceptID],
+		PolicyReport:   vres.PolicyReports[conceptID],
+		DegradedLayers: degraded,
+	}
+
+	if _, deg := degraded["access"]; !deg {
+		if _, pdeg := degraded["policy"]; !pdeg {
+			if rawAcc, err := fs.ReadFile(bfs, path.Join(".odkn/access", conceptID+".access.json")); err == nil {
+				var acc odkn.AccessDescriptor
+				if json.Unmarshal(rawAcc, &acc) == nil {
+					out.AccessDescriptor = &acc
+				}
+			}
+		}
+	}
+	if _, pdeg := degraded["policy"]; !pdeg {
+		if rawPol, err := fs.ReadFile(bfs, path.Join(".odkn/policy", conceptID+".policy.json")); err == nil {
+			var pol odkn.GovernanceHint
+			if json.Unmarshal(rawPol, &pol) == nil {
+				out.GovernanceHint = &pol
+			}
+		}
+	}
+
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(out)
+	} else {
+		fmt.Fprintf(w, "concept=%s crypto_verified=%v degraded=%v\n", conceptID, cRep.CryptoVerified, degraded)
+	}
+
+	if len(degraded) > 0 || !conceptPassesMinTrust(cRep, minTrust) {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func conceptPassesMinTrust(rep *odkn.VerificationReport, minTrust string) bool {
+	for _, d := range rep.Diagnostics {
+		if d.Code == "ODKN-E007" && d.Severity == odkn.SeverityError {
+			return false
+		}
+	}
+	switch minTrust {
+	case "discovery", "":
+		return true
+	case "production":
+		return rep.CryptoVerified && (rep.CryptoTier == "human-signed" || rep.CryptoTier == "institution-signed")
+	case "regulated":
+		return rep.TrustTier == "human-reviewed" && !rep.IsStale && rep.CryptoVerified && rep.CryptoTier == "institution-signed"
+	default:
+		return false
+	}
 }
 
 func newCheckDriftCmd() *cobra.Command {
@@ -198,8 +347,18 @@ func newPackCmd() *cobra.Command {
 			if outPath == "" {
 				return fmt.Errorf("--output (-o) is required")
 			}
+			root, err := os.OpenRoot(args[0])
+			if err != nil {
+				return err
+			}
+			manifestBytes, err := attestation.GenerateManifest(root.FS(), time.Now().UTC())
+			root.Close()
+			if err != nil {
+				return err
+			}
 			return packager.PackBundleTarGz(args[0], outPath, packager.PackOptions{
-				DriftDir: driftDir,
+				DriftDir:      driftDir,
+				ManifestBytes: manifestBytes,
 			})
 		},
 	}

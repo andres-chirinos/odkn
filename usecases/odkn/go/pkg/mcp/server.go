@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -29,10 +30,16 @@ type ServerOptions struct {
 }
 
 type cachedConcept struct {
-	Report    *odkn.VerificationReport
-	Body      string
-	Title     string
-	RecheckAt time.Time
+	Report           *odkn.VerificationReport
+	Body             string
+	Title            string
+	RecheckAt        time.Time
+	AccessDescriptor *odkn.AccessDescriptor
+	AccessReport     *odkn.VerificationReport
+	GovernanceHint   *odkn.GovernanceHint
+	PolicyReport     *odkn.VerificationReport
+	DegradedLayers   map[string]string
+	RangeProbes      map[string]*odkn.RangeProbe
 }
 
 // Server implements a 100% offline, <10ms hot-path MCP server with 2-level caching and recheck_at.
@@ -110,12 +117,42 @@ func (s *Server) reload() error {
 		}
 		title, _ := c.Doc.Frontmatter["title"].(string)
 		recheck := computeRecheckAt(c.Doc.Frontmatter, res.SnapshotValidEnd, rep.VerifiedAttributions)
-		nextCache[c.ConceptID] = &cachedConcept{
-			Report:    rep,
-			Body:      c.Doc.Body,
-			Title:     title,
-			RecheckAt: recheck,
+
+		entry := &cachedConcept{
+			Report:         rep,
+			Body:           c.Doc.Body,
+			Title:          title,
+			RecheckAt:      recheck,
+			AccessReport:   res.AccessReports[c.ConceptID],
+			PolicyReport:   res.PolicyReports[c.ConceptID],
+			DegradedLayers: map[string]string{},
+			RangeProbes:    map[string]*odkn.RangeProbe{},
 		}
+		if deg, ok := res.DegradedLayers[c.ConceptID]; ok {
+			for k, v := range deg {
+				entry.DegradedLayers[k] = v
+			}
+		}
+		if rawAcc, err := fs.ReadFile(s.bundleFS, path.Join(".odkn/access", c.ConceptID+".access.json")); err == nil {
+			var acc odkn.AccessDescriptor
+			if json.Unmarshal(rawAcc, &acc) == nil {
+				entry.AccessDescriptor = &acc
+			}
+		}
+		if rawPol, err := fs.ReadFile(s.bundleFS, path.Join(".odkn/policy", c.ConceptID+".policy.json")); err == nil {
+			var pol odkn.GovernanceHint
+			if json.Unmarshal(rawPol, &pol) == nil {
+				entry.GovernanceHint = &pol
+			}
+		}
+		if rep.ObservedAttestation != nil {
+			for _, d := range rep.ObservedAttestation.Distributions {
+				if d.TargetRef != "" && d.RangeProbe != nil {
+					entry.RangeProbes[d.TargetRef] = d.RangeProbe
+				}
+			}
+		}
+		nextCache[c.ConceptID] = entry
 	}
 
 	s.mu.Lock()
@@ -197,6 +234,134 @@ func (s *Server) GetConcept(conceptID string) (*odkn.VerificationReport, string,
 	return entry.Report, entry.Body, nil
 }
 
+// GetConceptDegradedLayers returns the graceful layer degradation map for a concept.
+func (s *Server) GetConceptDegradedLayers(conceptID string) map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]string{}
+	if entry, ok := s.cache[conceptID]; ok {
+		for k, v := range entry.DegradedLayers {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// AccessDescriptorResponse is returned by the get_access_descriptor MCP tool.
+type AccessDescriptorResponse struct {
+	Descriptor    *odkn.AccessDescriptor      `json:"descriptor"`
+	ConceptReport *odkn.VerificationReport    `json:"concept_report"`
+	AccessReport  *odkn.VerificationReport    `json:"access_report"`
+	RangeProbes   map[string]*odkn.RangeProbe `json:"range_probes"`
+}
+
+// GovernanceHintResponse is returned by the get_governance_hint MCP tool.
+type GovernanceHintResponse struct {
+	Hint          *odkn.GovernanceHint     `json:"hint"`
+	ConceptReport *odkn.VerificationReport `json:"concept_report"`
+	PolicyReport  *odkn.VerificationReport `json:"policy_report"`
+}
+
+// GetAccessDescriptor returns the verified Layer 2 descriptor subject to passesMinTrust and graceful degradation.
+func (s *Server) GetAccessDescriptor(conceptID string) (*AccessDescriptorResponse, error) {
+	if err := s.ensureFresh(conceptID); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	entry, ok := s.cache[conceptID]
+	s.mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("concept %q not found", conceptID)
+	}
+	if !passesMinTrust(entry.Report, s.opts.MinTrust) {
+		return nil, fmt.Errorf("concept %q does not satisfy --min-trust %s", conceptID, s.opts.MinTrust)
+	}
+	if entry.AccessDescriptor == nil {
+		return nil, fmt.Errorf("concept %q has no access descriptor", conceptID)
+	}
+	if code, degraded := entry.DegradedLayers["policy"]; degraded {
+		return nil, fmt.Errorf("concept %q policy layer degraded (%s): active consumption blocked fail-closed", conceptID, code)
+	}
+	if code, degraded := entry.DegradedLayers["access"]; degraded {
+		return nil, fmt.Errorf("concept %q access layer degraded (%s)", conceptID, code)
+	}
+	hasCLISandbox := false
+	for _, r := range entry.AccessDescriptor.Resources {
+		if r.AccessKind == "cli-sandbox" {
+			hasCLISandbox = true
+			break
+		}
+	}
+	if !passesDescriptorMinTrust(entry.AccessReport, s.opts.MinTrust, hasCLISandbox) {
+		return nil, fmt.Errorf("access descriptor for %q does not satisfy --min-trust %s", conceptID, s.opts.MinTrust)
+	}
+	return &AccessDescriptorResponse{
+		Descriptor:    entry.AccessDescriptor,
+		ConceptReport: entry.Report,
+		AccessReport:  entry.AccessReport,
+		RangeProbes:   entry.RangeProbes,
+	}, nil
+}
+
+// GetGovernanceHint returns the verified Layer 3 governance hint subject to passesMinTrust and graceful degradation.
+func (s *Server) GetGovernanceHint(conceptID string) (*GovernanceHintResponse, error) {
+	if err := s.ensureFresh(conceptID); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	entry, ok := s.cache[conceptID]
+	s.mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("concept %q not found", conceptID)
+	}
+	if !passesMinTrust(entry.Report, s.opts.MinTrust) {
+		return nil, fmt.Errorf("concept %q does not satisfy --min-trust %s", conceptID, s.opts.MinTrust)
+	}
+	if entry.GovernanceHint == nil {
+		return nil, fmt.Errorf("concept %q has no governance hint", conceptID)
+	}
+	if code, degraded := entry.DegradedLayers["policy"]; degraded {
+		return nil, fmt.Errorf("concept %q policy layer degraded (%s)", conceptID, code)
+	}
+	if !passesDescriptorMinTrust(entry.PolicyReport, s.opts.MinTrust, false) {
+		return nil, fmt.Errorf("governance hint for %q does not satisfy --min-trust %s", conceptID, s.opts.MinTrust)
+	}
+	return &GovernanceHintResponse{
+		Hint:          entry.GovernanceHint,
+		ConceptReport: entry.Report,
+		PolicyReport:  entry.PolicyReport,
+	}, nil
+}
+
+func passesDescriptorMinTrust(rep *odkn.VerificationReport, minTrust string, requireHumanOrInst bool) bool {
+	if rep != nil {
+		for _, d := range rep.Diagnostics {
+			if d.Code == "ODKN-E007" && d.Severity == odkn.SeverityError {
+				return false
+			}
+		}
+	}
+	switch minTrust {
+	case "discovery", "":
+		return true
+	case "production":
+		if rep == nil || !rep.CryptoVerified {
+			return false
+		}
+		if requireHumanOrInst {
+			return rep.CryptoTier == "human-signed" || rep.CryptoTier == "institution-signed"
+		}
+		return rep.CryptoTier == "automation-signed" || rep.CryptoTier == "human-signed" || rep.CryptoTier == "institution-signed"
+	case "regulated":
+		if rep == nil || !rep.CryptoVerified {
+			return false
+		}
+		return rep.CryptoTier == "human-signed" || rep.CryptoTier == "institution-signed"
+	default:
+		return false
+	}
+}
+
 // ListConcepts returns all concept IDs satisfying --min-trust.
 func (s *Server) ListConcepts() []string {
 	if !s.isImmutable {
@@ -260,8 +425,10 @@ func (s *Server) ServeStdio(r io.Reader, w io.Writer) error {
 			resp["result"] = map[string]any{
 				"tools": []map[string]any{
 					{"name": "list_concepts", "description": "List concepts passing --min-trust"},
-					{"name": "get_concept", "description": "Get concept content and trust report"},
+					{"name": "get_concept", "description": "Get concept content, trust report, and degraded_layers"},
 					{"name": "get_trust_report", "description": "Get offline cryptographic trust report"},
+					{"name": "get_access_descriptor", "description": "Get verified Layer 2 access descriptor and range_probes"},
+					{"name": "get_governance_hint", "description": "Get verified Layer 3 governance hint (non-authoritative)"},
 				},
 			}
 		case "tools/call":
@@ -281,7 +448,27 @@ func (s *Server) ServeStdio(r io.Reader, w io.Writer) error {
 				} else if call.Name == "get_trust_report" {
 					resp["result"] = rep
 				} else {
-					resp["result"] = map[string]any{"report": rep, "body": body}
+					resp["result"] = map[string]any{
+						"report":          rep,
+						"body":            body,
+						"degraded_layers": s.GetConceptDegradedLayers(cid),
+					}
+				}
+			case "get_access_descriptor":
+				cid, _ := call.Arguments["concept_id"].(string)
+				out, err := s.GetAccessDescriptor(cid)
+				if err != nil {
+					resp["error"] = map[string]any{"code": -32000, "message": err.Error()}
+				} else {
+					resp["result"] = out
+				}
+			case "get_governance_hint":
+				cid, _ := call.Arguments["concept_id"].(string)
+				out, err := s.GetGovernanceHint(cid)
+				if err != nil {
+					resp["error"] = map[string]any{"code": -32000, "message": err.Error()}
+				} else {
+					resp["result"] = out
 				}
 			default:
 				resp["error"] = map[string]any{"code": -32601, "message": "unknown tool"}

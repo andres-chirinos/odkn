@@ -25,6 +25,7 @@ var (
 type PackOptions struct {
 	DriftDir      string // Optional directory materialized into .odkn/drift/
 	SnapshotBytes []byte // Optional snapshot.sig.json bytes injected into .odkn/attestations/snapshot.sig.json
+	ManifestBytes []byte // Optional .odkn/manifest.json bytes injected without mutating bundleRoot
 }
 
 // PackBundleTarGz packages bundleRoot into a portable .tar.gz preserving .odkn/, excluding .git/,
@@ -66,6 +67,13 @@ func PackBundleTarGz(bundleRoot, outPath string, opts PackOptions) error {
 	// Inject snapshot.sig.json first if supplied.
 	if len(opts.SnapshotBytes) > 0 {
 		if err := writeEntry(".odkn/attestations/snapshot.sig.json", opts.SnapshotBytes, 0o644); err != nil {
+			return err
+		}
+	}
+
+	// Inject .odkn/manifest.json if supplied.
+	if len(opts.ManifestBytes) > 0 {
+		if err := writeEntry(".odkn/manifest.json", opts.ManifestBytes, 0o644); err != nil {
 			return err
 		}
 	}

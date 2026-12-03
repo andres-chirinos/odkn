@@ -19,10 +19,13 @@ import (
 
 // Options configures ODKN bundle validation.
 type Options struct {
-	SchemaPath    string
-	VerifyCrypto  bool
-	RequireSigned bool
-	MinTrust      string
+	SchemaPath         string
+	AccessSchemaPath   string
+	PolicySchemaPath   string
+	ManifestSchemaPath string
+	VerifyCrypto       bool
+	RequireSigned      bool
+	MinTrust           string
 }
 
 var (
@@ -87,6 +90,28 @@ func ValidateBundleFS(bundleFS fs.FS, opts Options) ([]odkn.Finding, error) {
 		}
 		compiled = sch
 	}
+	var accessSchema, policySchema, manifestSchema *jsonschema.Schema
+	if opts.AccessSchemaPath != "" {
+		sch, err := compileSchema(opts.AccessSchemaPath)
+		if err != nil {
+			return nil, fmt.Errorf("compile access schema %s: %w", opts.AccessSchemaPath, err)
+		}
+		accessSchema = sch
+	}
+	if opts.PolicySchemaPath != "" {
+		sch, err := compileSchema(opts.PolicySchemaPath)
+		if err != nil {
+			return nil, fmt.Errorf("compile policy schema %s: %w", opts.PolicySchemaPath, err)
+		}
+		policySchema = sch
+	}
+	if opts.ManifestSchemaPath != "" {
+		sch, err := compileSchema(opts.ManifestSchemaPath)
+		if err != nil {
+			return nil, fmt.Errorf("compile manifest schema %s: %w", opts.ManifestSchemaPath, err)
+		}
+		manifestSchema = sch
+	}
 
 	var findings []odkn.Finding
 	prefixes := map[string]string{}
@@ -145,6 +170,8 @@ func ValidateBundleFS(bundleFS fs.FS, opts Options) ([]odkn.Finding, error) {
 	for _, c := range concepts {
 		findings = append(findings, validateConcept(bundleFS, c, compiled, prefixes, typeMap, bundleLicense)...)
 	}
+
+	findings = append(findings, validateAccessAndGovernanceFS(bundleFS, concepts, accessSchema, policySchema, manifestSchema)...)
 
 	return findings, nil
 }

@@ -175,4 +175,5 @@ type NodeTrustConfig struct {
 	RegistryURL string                          `yaml:"registry_url,omitempty" json:"registry_url,omitempty"`
 	RootSHA256  string                          `yaml:"root_sha256,omitempty" json:"root_sha256,omitempty"`
 	Providers   map[string]NodeProviderOverride `yaml:"providers,omitempty" json:"providers,omitempty"`
+	Custodians  map[string]string               `yaml:"custodians,omitempty" json:"custodians,omitempty"`
 }

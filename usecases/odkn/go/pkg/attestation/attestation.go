@@ -234,14 +234,29 @@ func SignSnapshotEd25519(bundleRoot, providerID, keyID string, priv ed25519.Priv
 		return nil
 	})
 
+	accessFiles := hashFilesUnder(root.FS(), ".odkn/access", ".access.json")
+	policyFiles := hashFilesUnder(root.FS(), ".odkn/policy", ".policy.json")
+	accessAtts := hashFilesUnder(root.FS(), ".odkn/attestations/access", ".sig.json")
+	policyAtts := hashFilesUnder(root.FS(), ".odkn/attestations/policy", ".sig.json")
+
+	manifestSHA := ""
+	if manifestBytes, merr := GenerateManifest(root.FS(), now); merr == nil {
+		manifestSHA = sha256Hex(manifestBytes)
+	}
+
 	stmt := InTotoStatement{
 		Type:          "https://in-toto.io/Statement/v1",
 		Subject:       []InTotoSubject{},
 		PredicateType: providers.PredicateSnapshotV03,
 		Predicate: map[string]any{
-			"signed_at":  now.UTC().Format(time.RFC3339),
-			"expires_at": expiresAt.UTC().Format(time.RFC3339),
-			"concepts":   conceptsMap,
+			"signed_at":           now.UTC().Format(time.RFC3339),
+			"expires_at":          expiresAt.UTC().Format(time.RFC3339),
+			"concepts":            conceptsMap,
+			"manifest_sha256":     manifestSHA,
+			"access_files":        accessFiles,
+			"policy_files":        policyFiles,
+			"access_attestations": accessAtts,
+			"policy_attestations": policyAtts,
 		},
 	}
 	entry, err := signStatementDSSE(stmt, providerID, keyID, priv)
@@ -296,9 +311,12 @@ type VerifyOptions struct {
 	Now           time.Time
 }
 
-// VerifyResult contains per-concept VerificationReports and bundle-wide findings.
+// VerifyResult contains per-concept VerificationReports, Layer 2/3 reports, and bundle-wide findings.
 type VerifyResult struct {
 	Reports          map[string]*odkn.VerificationReport
+	AccessReports    map[string]*odkn.VerificationReport
+	PolicyReports    map[string]*odkn.VerificationReport
+	DegradedLayers   map[string]map[string]string
 	BundleFindings   []odkn.Finding
 	SnapshotValidEnd time.Time
 	StrictRequired   bool
@@ -406,6 +424,7 @@ func VerifyBundleFS(bundleFS fs.FS, opts VerifyOptions) (*VerifyResult, error) {
 						}
 					}
 				}
+				verifySnapshotLayerAnchors(bundleFS, stmt.Predicate, res)
 			}
 		}
 	} else if strictSigned {
@@ -582,6 +601,8 @@ func VerifyBundleFS(bundleFS fs.FS, opts VerifyOptions) (*VerifyResult, error) {
 		rep.CryptoVerified = rep.CryptoTier != "unsigned" && !hasAnyE007
 		res.Reports[c.ConceptID] = rep
 	}
+
+	verifyAccessAndPolicyLayers(bundleFS, concepts, reg, trustFS, opts, strictSigned, now, res)
 
 	return res, nil
 }
