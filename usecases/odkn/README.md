@@ -2,6 +2,8 @@
 
 Especificación normativa del perfil **ODKN v0.3** como caso de uso (*use case*) sobre el estándar **Open Knowledge Format (OKF v0.3)** definido en [`SPEC.md`](../../SPEC.md).
 
+> **Semántica normativa (BCP 14):** Las palabras clave `"MUST"`, `"MUST NOT"`, `"REQUIRED"`, `"SHALL"`, `"SHALL NOT"`, `"SHOULD"`, `"SHOULD NOT"`, `"RECOMMENDED"`, `"NOT RECOMMENDED"`, `"MAY"` y `"OPTIONAL"` en este documento deben interpretarse según [RFC 2119](https://www.rfc-editor.org/info/rfc2119/) y [RFC 8174 §2](https://www.rfc-editor.org/info/rfc8174/) cuando, y solo cuando, aparecen en mayúsculas. El proceso de evolución, versionado y conformidad de esta especificación se rige por [`STANDARDS_PROCESS.md`](./STANDARDS_PROCESS.md) y la suite *golden* [`conformance/suite.json`](./conformance/suite.json).
+
 ODKN habilita un puente declarativo, descentralizado y verificable criptográficamente sin conexión a red entre portales tradicionales de datos abiertos (p. ej. CKAN), catálogos de ingeniería de datos (p. ej. OpenMetadata) y agentes de IA (vía lectura directa, OG-RAG y MCP), **sin modificar el núcleo de OKF v0.3** ni exigir permisos de escritura o migración en los portales origen.
 
 ---
@@ -264,6 +266,8 @@ Conforme a OKF §3.2 ([`SPEC.md#L115`](../../SPEC.md#L115)), todos los artefacto
   - `ODKN-E008` *(estricto: `trust_policy: signed-required` o `--require-signed`)*: ausencia de sobre `.sig.json` para un concepto `.md` o ausencia de `snapshot.sig.json` en tarball estricto (`ATTESTATION_MISSING_STRICT`).
   - `ODKN-E009`: `.odkn/policy/<concept_id>.policy.json` incumple `odkn-governance-hint.schema.json` o no declara `"authoritative": false` (`POLICY_SCHEMA_INVALID`, `POLICY_AUTHORITATIVE_TRUE`).
   - `ODKN-E010`: `.odkn/access/<concept_id>.access.json` incumple `odkn-access-descriptor.schema.json` o contiene claves prohibidas (`env_allowlist`, `secret_ref`, `env`, `binary_sha256`, shells o `argv_template[]` sin `--` antes de placeholders) (`ACCESS_SCHEMA_INVALID`, `CLI_FORBIDDEN_FIELD`).
+  - `ODKN-E011`: violación de clasificación FIRST TLP 2.0 o frontera de visibilidad en `index.md` (`x-odkn.tlp_ceiling`) o conceptos `.md` (`tags[]`): etiqueta `TLP:*` inválida/obsoleta (`TLP_TAG_INVALID`), múltiples etiquetas `TLP:*` en un concepto (`TLP_MULTIPLE_TAGS`), concepto que supera `x-odkn.tlp_ceiling` (`TLP_CEILING_EXCEEDED`), uso de `"TLP:RED"` en repositorio Git (`TLP_RED_IN_GIT`), o ruta local estructurada del frontmatter (`x-odkn.*[].path` / `superseded_by`) desde un concepto de menor TLP hacia uno de mayor TLP (`TLP_UPWARD_REFERENCE`).
+  - `ODKN-E012`: incoherencia entre clasificación TLP efectiva y Capa 3 (`.odkn/policy/<concept_id>.policy.json`): `client_guardrails.allow_external_llm_context: true` con `access_tier_hint` en `L2`/`L3` o TLP efectivo `>= TLP:GREEN` (`POLICY_LLM_CONTEXT_VIOLATION`); o contradicción entre `access_tier_hint` (`L0`/`L1` vs. `L2`/`L3`) y TLP efectivo (`TLP:CLEAR` vs. `>= TLP:AMBER`) (`POLICY_TIER_TLP_MISMATCH`).
 - **Warnings de perfil y frescura (nunca rompen conformidad OKF v0.3 en modo `discovery`):**
   - `ODKN-W001`: `contracts` presente en categoría `generic`, `metric` o `computation`.
   - `ODKN-W002`: `lineage` presente en categoría `generic`.
@@ -277,6 +281,7 @@ Conforme a OKF §3.2 ([`SPEC.md#L115`](../../SPEC.md#L115)), todos los artefacto
   - `ODKN-W010`: firma criptográficamente válida emitida por una llave no autorizada por el nodo en `discovery` (`SIGNER_UNAUTHORIZED`, `trusted_by_node: false`; escala a `ODKN-E007` en perfiles estrictos).
   - `ODKN-W011`: `tabular-descriptor` en `.odkn/access/` omite `max_bytes_hint` (`TABULAR_UNBOUNDED_HINT`).
   - `ODKN-W012`: concepto con `server-sql` o `cli-sandbox` carece de `.odkn/policy/<concept_id>.policy.json` (`PROTECTED_ACCESS_NO_POLICY`).
+  - `ODKN-W013`: frontmatter `.md` declara `hidden: true` o `visibility` distinto de `"public"` (`INLINE_HIDDEN_FLAG`); Git es una frontera de confianza indivisible y dichos flags no proveen control de acceso.
 - **Códigos de rechazo en tiempo de ejecución del consumidor (fuera de `odkn validate`):**
   - `ODKN-RT001`: intento de ejecutar `cli-sandbox` en `discovery`, o `third-party-adapter` en `regulated` sin override explícito del operador.
   - `ODKN-RT002`: `cli-sandbox` sin firma válida de `cli_executor_signer` o par `(binary_id, signer_id)` no autorizado en el registro local del operador.
@@ -336,6 +341,22 @@ La herramienta `odkn` se implementa como módulo y binario estático independien
 | **D13** | Motor `VerificationProvider` normalizado a W3C CID v1.0 + W3C Bitstring Status List v1.0 sin proveedores embebidos (`.odkn/trust/` como *hint*; confianza solo en `~/.config/odkn/trust_providers.yaml`) | Raíces fijas embebidas en el binario o confianza implícita en `.odkn/trust/` del tarball | Inyección de CAs maliciosas en tarballs y lock-in a un único proveedor de identidad | Permite coexistencia de `localpubkey`, `github`, `firmadigital.bo`, `oidcsession`, `did-webvh` y `gittuf` bajo soberanía del nodo. |
 | **D14** | Confianza ortogonal: `trust_tier` fiel a OKF §5.3 + `crypto_tier` + `origin_verified` (`.odkn/origins/`) + `observed_attestation` (`.odkn/drift/`) | Mezclar firmas de curación, firma de origen y observación CI en un solo campo | *Trust-washing* y ruptura de compatibilidad con consumidores OKF v0.3 (§11.2) | Separa inequívocamente quién curó el concepto, quién firmó los datos y qué observó CI. |
 | **D15** | Arquitectura en 3 capas desacopladas (`.odkn/access/`, `.odkn/policy/` con `"authoritative": false` + ODRL 2.2 JSON-LD intacto, `.odkn/manifest.json` + alias web opcional `.well-known/odkn.json`, sobres DSSE independientes con `attestation_role: custodian \| curator \| observer`, `wrapper_provenance`, degradación graciosa por capa y contrato HTTP RFC 9457 `401`/`403`/`428`) | Incrustar claves `x-okf-*` con `sha256` en `.md`, índices posicionales o pseudo-ODRL propietario | Ruptura de firmas humanas ante rotación operacional, suplantación institucional por terceros y gobernanza sin PEP | Permite habilitar Protocolo y Gobernanza declarativa sobre bundles OKF/ODKN v0.3 sin tocar `.md` ni `SPEC.md` ([`docs/designs/odkn-three-layer-dataspace-design.md`](../../docs/designs/odkn-three-layer-dataspace-design.md)). |
+| **D16** | Frontera de confianza indivisible por repositorio Git: separación física por audiencia (**Patrón D** + **Patrón A** en máx. 3 niveles lineales con referencias descendentes vía `https://`/CURIEs, **Patrón B-Verbatim** opcional *fail-closed*, **Patrón E** PEP/DSP online para ABAC), clasificación **FIRST TLP 2.0** en `tags[]` + `x-odkn.tlp_ceiling` en `index.md` (`ODKN-E011`/`E012`/`W013`) y hardening *fail-closed*/anti-oráculo en `pkg/mcp` | Flags inline `hidden: true` en un único repo Git, redacción dinámica en proxy, overlays sidecar parciales (`--base-bundle`) o SD-JWT/BBS sobre Markdown | Fuga permanente de metadatos en historial Git, ruptura de firmas DSSE (`ODKN-E007`), bypass *fail-open* y oráculos de existencia en MCP | Mantiene 100% intacta la verificabilidad criptográfica offline y compatibilidad OKF v0.3 §8.1/§11.2 ([`docs/designs/odkn-standards-and-git-visibility-design.md`](../../docs/designs/odkn-standards-and-git-visibility-design.md)). |
+
+---
+
+## 10.1 Consideraciones de Seguridad y Privacidad (*Security & Privacy Considerations*)
+
+1. **Frontera de confianza indivisible de Git (`ADR D16`):** El protocolo Git replica el grafo completo de objetos alcanzables. Un bundle Git ODKN `MUST NOT` depender de atributos inline (`hidden: true`, `visibility: restricted`) ni de redacción dinámica en proxy para ocultar columnas o conceptos: la separación de audiencias `MUST` aplicarse separando repositorios físicos (Patrón D / Patrón A con referencias descendentes vía `https://`/CURIEs) o delegando el acceso fino a un PEP/PDP online (Patrón E).
+2. **Clasificación FIRST TLP 2.0 en `tags[]` y `x-odkn.tlp_ceiling`:**
+   - El techo de distribución del bundle se declara opcionalmente en `index.md` bajo `x-odkn.tlp_ceiling` (`"TLP:CLEAR"`, `"TLP:GREEN"`, `"TLP:AMBER"`, `"TLP:AMBER+STRICT"`).
+   - `"TLP:RED"` `MUST NOT` publicarse en ningún repositorio Git ODKN (`ODKN-E011` / `TLP_RED_IN_GIT`).
+   - Todo concepto con TLP efectivo `>= TLP:GREEN` o `access_tier_hint` en `L2`/`L3` `MUST` declarar `client_guardrails.allow_external_llm_context: false` en `.odkn/policy/<concept_id>.policy.json` (`ODKN-E012` / `POLICY_LLM_CONTEXT_VIOLATION`).
+3. **Hardening *fail-closed*, anti-oráculo y *high-water-mark* en `odkn mcp`:**
+   - Ante `INDEX_SIG_INVALID` en `index.sig.json`, el servidor MCP `MUST` rechazar el bundle en modo *fail-closed*.
+   - Un concepto con capa `policy` degradada (`ODKN-E007`) o `.policy.json` ilegible `MUST` fallar cerrado en `GetConcept`, `ListConcepts` y `get_trust_report` cuando `MinTrust != "discovery"` o el techo verificado sea `>= TLP:AMBER`, sin confiar en el contenido del `.policy.json` degradado.
+   - En perfiles `MinTrust != "discovery"` o techo `>= TLP:AMBER`, las cuatro herramientas por `concept_id` (`get_concept`, `get_trust_report`, `get_access_descriptor`, `get_governance_hint`) `MUST` devolver un error JSON-RPC `-32000` uniforme (`"resource unavailable or unauthorized"`) para evitar oráculos de existencia o degradación.
+   - El servidor MCP `SHOULD` señalizar `capabilities.experimental.odkn` en `initialize` y `{ tlp, restricted, allow_external_llm_context }` en `get_concept` para que el *host* MCP aplique aislamiento de sesión (*high-water-mark*).
 
 ---
 
@@ -358,3 +379,5 @@ La herramienta `odkn` se implementa como módulo y binario estático independien
 15. **IETF RFC 3161 (TSA), RFC 9421 (HTTP Signatures), RFC 9530 (`Repr-Digest`) & RFC 9727 (`api-catalog`):** <https://www.rfc-editor.org/>
 16. **Mozilla CRLite:** <https://wiki.mozilla.org/Security/CRLite>
 17. **MCP, A2A v1.0 & Agent Skills (AAIF):** <https://modelcontextprotocol.io/specification/> · <https://a2a-protocol.org/> · <https://agentskills.io/>
+18. **IETF BCP 14 (RFC 2119 + RFC 8174) & RFC 2360:** <https://www.rfc-editor.org/info/rfc2119/> · <https://www.rfc-editor.org/info/rfc8174/> · <https://www.rfc-editor.org/info/rfc2360/>
+19. **FIRST Traffic Light Protocol (TLP) 2.0:** <https://www.first.org/tlp/>

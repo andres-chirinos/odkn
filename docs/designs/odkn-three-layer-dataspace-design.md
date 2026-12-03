@@ -1,7 +1,7 @@
 # Arquitectura en 3 Capas para un Dataspace Ligero sobre OKF v0.3 y ODKN v0.3
 
 * **Autor:** andreschirinos
-* **Estado:** Proposed
+* **Estado:** Implemented
 * **Fecha:** 2026-12-03
 
 ---
