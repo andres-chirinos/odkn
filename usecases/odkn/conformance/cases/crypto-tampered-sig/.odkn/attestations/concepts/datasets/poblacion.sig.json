@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/poblacion",
+  "attestations": [
+    {
+      "provider_id": "localpubkey",
+      "mediaType": "application/vnd.dsse.envelope.v1+json",
+      "envelope": {
+        "payloadType": "application/vnd.in-toto+json",
+        "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoiZGF0YXNldHMvcG9ibGFjaW9uLm1kIiwiZGlnZXN0Ijp7InNoYTI1NiI6ImJkMjI4ZDcxYzI1ZWQxY2NjMGZjYWY3ZmQ0N2IxNmFjYWI1ZTY3NDgzNGE5NmYxYTM0OTc5ODBlM2UxOGYwNzUifX1dLCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9vZGtuLm9yZy9hdHRlc3RhdGlvbi92MC4zIiwicHJlZGljYXRlIjp7ImdlbmVyYXRpb24iOjEsInByb3ZpZGVyX2lkIjoibG9jYWxwdWJrZXkiLCJzaWduZWRfYXQiOiIyMDI2LTEyLTAzVDEyOjAwOjAwWiIsInN1cGVyc2VkZXNfZGlnZXN0IjpudWxsfX0=",
+        "signatures": [
+          {
+            "keyid": "ed25519:bbd3e66da59980d39166c0f3c77914447ee42b276989dc4cd0e00414c37bafcb",
+            "sig": "cwVQyeDw0cVv7Wv5ey1PC14w5ZZ2x4RCaWawJGmxotY3QUhx3BzLscbngCx1uyFGOERujHzxkOyvDUEA1Kj+BA=="
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/consulta",
+  "authoritative": false,
+  "access_tier_hint": "L2",
+  "enforcement": {
+    "pdp_uri": "https://pdp.example.org/evaluate",
+    "auth_schemes": ["bearer"],
+    "challenge_contract": "rfc9110-401-rfc6585-428-rfc9457"
+  },
+  "client_guardrails": {
+    "has_personal_data": false,
+    "allow_external_llm_context": false
+  }
+}

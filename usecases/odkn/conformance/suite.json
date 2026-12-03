@@ -1,0 +1,120 @@
+{
+  "schema_version": "0.3",
+  "suite_name": "ODKN v0.3 Language-Independent Golden Conformance Suite",
+  "cases": [
+    {
+      "id": "core-valid",
+      "suite_tier": "core",
+      "bundle_path": "cases/core-valid",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": []
+    },
+    {
+      "id": "policy-authoritative-true",
+      "suite_tier": "three-layer",
+      "bundle_path": "cases/policy-authoritative-true",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": ".odkn/policy/datasets/poblacion.policy.json",
+          "code": "ODKN-E009",
+          "subcode": "POLICY_AUTHORITATIVE_TRUE",
+          "severity": "error"
+        },
+        {
+          "path": ".odkn/policy/datasets/poblacion.policy.json",
+          "code": "ODKN-E009",
+          "subcode": "POLICY_SCHEMA_INVALID",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "cli-forbidden-env",
+      "suite_tier": "three-layer",
+      "bundle_path": "cases/cli-forbidden-env",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": ".odkn/access/datasets/consulta.access.json",
+          "code": "ODKN-E010",
+          "subcode": "ACCESS_SCHEMA_INVALID",
+          "severity": "error"
+        },
+        {
+          "path": ".odkn/access/datasets/consulta.access.json",
+          "code": "ODKN-E010",
+          "subcode": "CLI_FORBIDDEN_FIELD",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "crypto-tampered-sig",
+      "suite_tier": "core",
+      "bundle_path": "cases/crypto-tampered-sig",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": true,
+      "trust_config_path": "cases/crypto-tampered-sig/trust_providers.yaml",
+      "expected_findings": [
+        {
+          "path": "datasets/poblacion.md",
+          "code": "ODKN-E007",
+          "subcode": "SIG_MD_MISMATCH",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "tlp-ceiling-exceeded",
+      "suite_tier": "visibility",
+      "bundle_path": "cases/tlp-ceiling-exceeded",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": "datasets/padron.md",
+          "code": "ODKN-E011",
+          "subcode": "TLP_CEILING_EXCEEDED",
+          "severity": "error"
+        },
+        {
+          "path": "datasets/padron.md",
+          "code": "ODKN-W013",
+          "subcode": "INLINE_HIDDEN_FLAG",
+          "severity": "warning"
+        }
+      ]
+    },
+    {
+      "id": "tlp-policy-mismatch",
+      "suite_tier": "visibility",
+      "bundle_path": "cases/tlp-policy-mismatch",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": ".odkn/policy/datasets/sensibles.policy.json",
+          "code": "ODKN-E012",
+          "subcode": "POLICY_LLM_CONTEXT_VIOLATION",
+          "severity": "error"
+        },
+        {
+          "path": ".odkn/policy/datasets/sensibles.policy.json",
+          "code": "ODKN-E012",
+          "subcode": "POLICY_TIER_TLP_MISMATCH",
+          "severity": "error"
+        }
+      ]
+    }
+  ]
+}

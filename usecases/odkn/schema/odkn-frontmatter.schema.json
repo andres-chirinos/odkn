@@ -144,6 +144,15 @@
               "enum": ["gradual", "signed-required"]
             }
           ]
+        },
+        "tlp_ceiling": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "enum": ["TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT"]
+            }
+          ]
         }
       },
       "not": {
@@ -484,7 +493,8 @@
           { "required": ["prefixes"] },
           { "required": ["type_map"] },
           { "required": ["did"] },
-          { "required": ["trust_policy"] }
+          { "required": ["trust_policy"] },
+          { "required": ["tlp_ceiling"] }
         ]
       },
       "additionalProperties": true

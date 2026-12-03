@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/consulta",
+  "resources": [
+    {
+      "id": "cli-query",
+      "access_kind": "cli-sandbox",
+      "connector_id": "odkn-cli-sandbox",
+      "wrapper_provenance": "official-custodian",
+      "binary_id": "odkn-query",
+      "execution_mode": "operator-local-binary",
+      "network_mode": "none",
+      "output_format": "json",
+      "argv_template": ["query", "--", "{year}"],
+      "env_allowlist": ["API_SECRET"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/poblacion",
+  "authoritative": true,
+  "access_tier_hint": "L0",
+  "client_guardrails": {
+    "allow_external_llm_context": true
+  }
+}
