@@ -1,0 +1,19 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/rutas-puma",
+  "authoritative": false,
+  "access_tier_hint": "L0",
+  "client_guardrails": {
+    "allow_external_llm_context": true,
+    "has_personal_data": false
+  },
+  "odrl_policy_ref": {
+    "path": ".odkn/policy/datasets/rutas-puma.odrl.jsonld",
+    "sha256": "3794a6fd74e4e045f96160a9da0312aed9e8bcfa0884d0d01484debd6394e287"
+  },
+  "enforcement": {
+    "pdp_uri": "https://pep.datos.gob.bo/v1/decisions",
+    "auth_schemes": ["none"],
+    "challenge_contract": "rfc9110-401-rfc6585-428-rfc9457"
+  }
+}

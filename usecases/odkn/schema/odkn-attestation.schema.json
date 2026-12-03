@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://odkn.org/schemas/odkn-attestation-v0.3.json",
-  "title": "ODKN v0.3 Attestation Envelope Schema (Concept, Index, Snapshot)",
-  "description": "RE2-safe Draft 2020-12 schema for .odkn/attestations/concepts/<concept_id>.sig.json, index.sig.json, and snapshot.sig.json.",
+  "title": "ODKN v0.3 Attestation Envelope Schema (Concept, Access, Policy, Index, Snapshot)",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/attestations/{concepts,access,policy}/<concept_id>.sig.json, index.sig.json, and snapshot.sig.json.",
   "oneOf": [
     { "$ref": "#/$defs/conceptAttestationFile" },
     { "$ref": "#/$defs/indexAttestationFile" },

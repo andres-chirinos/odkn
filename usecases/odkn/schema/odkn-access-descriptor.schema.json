@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-access-descriptor-v0.3.json",
+  "title": "ODKN v0.3 Access Descriptor Schema (Layer 2)",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/access/<concept_id>.access.json.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.3"
+    },
+    "concept_id": {
+      "$ref": "#/$defs/conceptId"
+    },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/tabularDescriptor" },
+          { "$ref": "#/$defs/serverSQL" },
+          { "$ref": "#/$defs/apiStream" },
+          { "$ref": "#/$defs/cliSandbox" }
+        ]
+      }
+    }
+  },
+  "required": ["schema_version", "concept_id", "resources"],
+  "additionalProperties": false,
+  "$defs": {
+    "conceptId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9/_-]*$",
+      "not": {
+        "anyOf": [
+          { "pattern": "(^|/)\\.\\.($|/)" },
+          { "pattern": "\\.md$" }
+        ]
+      }
+    },
+    "resourceId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "connectorId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "httpsUri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^\\s/?#]+(/[^\\s?#]*)?(\\?[^\\s#]*)?(#[^\\s]*)?$"
+    },
+    "locatorRef": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f]+$",
+      "not": {
+        "pattern": "(^|/)\\.\\.($|/)"
+      }
+    },
+    "tabularDescriptor": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/resourceId" },
+        "access_kind": { "type": "string", "const": "tabular-descriptor" },
+        "distribution_ref": { "$ref": "#/$defs/locatorRef" },
+        "contract_ref": { "$ref": "#/$defs/locatorRef" },
+        "connector_id": { "$ref": "#/$defs/connectorId" },
+        "max_bytes_hint": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "access_kind", "distribution_ref", "connector_id"],
+      "additionalProperties": false
+    },
+    "serverSQL": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/resourceId" },
+        "access_kind": { "type": "string", "const": "server-sql" },
+        "protocol": { "type": "string", "enum": ["arrow-flight-sql"] },
+        "endpoint_uri": { "$ref": "#/$defs/httpsUri" },
+        "dialect": { "type": "string", "enum": ["duckdb", "trino", "postgres", "ansi"] },
+        "connector_id": { "$ref": "#/$defs/connectorId" },
+        "max_rows_hint": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "access_kind", "protocol", "endpoint_uri", "dialect", "connector_id"],
+      "additionalProperties": false
+    },
+    "apiStream": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/resourceId" },
+        "access_kind": { "type": "string", "const": "api-stream" },
+        "protocol": { "type": "string", "enum": ["openapi-3.1", "mcp-streamable-http"] },
+        "contract_ref": { "$ref": "#/$defs/locatorRef" },
+        "mcp_server_uri": { "$ref": "#/$defs/httpsUri" },
+        "connector_id": { "$ref": "#/$defs/connectorId" },
+        "read_only": { "type": "boolean" }
+      },
+      "required": ["id", "access_kind", "protocol", "connector_id", "read_only"],
+      "oneOf": [
+        {
+          "properties": { "protocol": { "const": "openapi-3.1" } },
+          "required": ["contract_ref"]
+        },
+        {
+          "properties": { "protocol": { "const": "mcp-streamable-http" } },
+          "required": ["mcp_server_uri"]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "argvLiteral": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f]+$",
+      "not": {
+        "pattern": "^(sh|bash|zsh|cmd|powershell)(\\.exe)?$"
+      }
+    },
+    "argvPlaceholder": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "pattern": { "type": "string", "minLength": 1 },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "cliSandbox": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/resourceId" },
+        "access_kind": { "type": "string", "const": "cli-sandbox" },
+        "wrapper_provenance": {
+          "type": "string",
+          "enum": ["official-custodian", "third-party-adapter"]
+        },
+        "execution_mode": {
+          "type": "string",
+          "enum": ["oci-ro", "operator-local-binary"]
+        },
+        "binary_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+          "not": {
+            "pattern": "^(sh|bash|zsh|cmd|powershell)(\\.exe)?$"
+          }
+        },
+        "container_image_digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "argv_template": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/argvLiteral" },
+              { "$ref": "#/$defs/argvPlaceholder" }
+            ]
+          }
+        },
+        "network_mode": {
+          "type": "string",
+          "enum": ["none", "operator-allowlist"]
+        },
+        "output_format": {
+          "type": "string",
+          "enum": ["json", "csv", "jsonl"]
+        },
+        "connector_id": { "$ref": "#/$defs/connectorId" }
+      },
+      "required": [
+        "id",
+        "access_kind",
+        "wrapper_provenance",
+        "execution_mode",
+        "binary_id",
+        "argv_template",
+        "network_mode",
+        "output_format",
+        "connector_id"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": { "execution_mode": { "const": "oci-ro" } },
+            "required": ["execution_mode"]
+          },
+          "then": {
+            "required": ["container_image_digest"]
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

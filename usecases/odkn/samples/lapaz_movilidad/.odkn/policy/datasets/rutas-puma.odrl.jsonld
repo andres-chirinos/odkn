@@ -1,0 +1,31 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    {
+      "dpv": "https://w3id.org/dpv#"
+    }
+  ],
+  "@type": "Offer",
+  "uid": "https://datos.lapaz.bo/policies/rutas-puma-l0",
+  "target": "https://datos.lapaz.bo/dataset/rutas-transporte/rutas-frecuencias.parquet",
+  "assigner": "https://lapaz.bo/movilidad",
+  "permission": [
+    {
+      "action": "read",
+      "duty": [
+        {
+          "action": "attribute",
+          "attributedParty": "https://lapaz.bo/movilidad"
+        }
+      ]
+    },
+    {
+      "action": "aggregate"
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "dpv:ReIdentification"
+    }
+  ]
+}

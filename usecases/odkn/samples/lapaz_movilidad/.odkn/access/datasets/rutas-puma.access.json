@@ -1,0 +1,14 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/rutas-puma",
+  "resources": [
+    {
+      "id": "rutas-parquet-l0",
+      "access_kind": "tabular-descriptor",
+      "distribution_ref": "https://datos.lapaz.bo/dataset/rutas-transporte/rutas-frecuencias.parquet",
+      "contract_ref": "datasets/rutas-puma.odcs.yaml",
+      "connector_id": "duckdb-tabular",
+      "max_bytes_hint": 52428800
+    }
+  ]
+}

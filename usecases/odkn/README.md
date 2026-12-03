@@ -260,8 +260,10 @@ Conforme a OKF §3.2 ([`SPEC.md#L115`](../../SPEC.md#L115)), todos los artefacto
   - `ODKN-E004`: `ref:` con esquema no permitido o prefijo CURIE no declarado en `index.md` `x-odkn.prefixes`.
   - `ODKN-E005`: discrepancia entre `sha256` declarado y el digest real del archivo en `path:`, o falta de `sha256` cuando coexisten `path:` y `ref:` en `metadata` o `contracts`.
   - `ODKN-E006`: concepto `status: deprecated` que declara `ref:` en `metadata` o `contracts` sin instantánea local `path:` (+ `sha256`), o archivado opt-in de datos crudos que incumple lista blanca SPDX / tope `10 MiB` / escaneo PII-IPI.
-  - `ODKN-E007` *(invariante en todos los perfiles)*: fallo criptográfico o de integridad en sobres (subcódigos: `SIG_INVALID_CRYPTO`, `SIG_MD_MISMATCH`, `SIG_ASSET_MISMATCH`, `SIG_ASSET_OMITTED`, `SIG_REVOKED_OR_SUSPENDED`, `SIG_EXPIRED`, `SIG_DUPLICATE_ENVELOPE`, `SIG_ROLLBACK_DETECTED`, `INDEX_SIG_INVALID`; también en `production`/`regulated`/`--require-signed` ante `SNAPSHOT_EXPIRED`, `TRUST_ROOT_STALE_OR_MISSING` o `SIGNER_UNAUTHORIZED`).
+  - `ODKN-E007` *(invariante en todos los perfiles)*: fallo criptográfico o de integridad en sobres (subcódigos: `SIG_INVALID_CRYPTO`, `SIG_MD_MISMATCH`, `SIG_ASSET_MISMATCH`, `SIG_ASSET_OMITTED`, `SIG_REVOKED_OR_SUSPENDED`, `SIG_EXPIRED`, `SIG_DUPLICATE_ENVELOPE`, `SIG_ROLLBACK_DETECTED`, `INDEX_SIG_INVALID`, `AUTHORITY_CLAIM_UNAUTHORIZED`; también en `production`/`regulated`/`--require-signed` ante `SNAPSHOT_EXPIRED`, `TRUST_ROOT_STALE_OR_MISSING` o `SIGNER_UNAUTHORIZED`).
   - `ODKN-E008` *(estricto: `trust_policy: signed-required` o `--require-signed`)*: ausencia de sobre `.sig.json` para un concepto `.md` o ausencia de `snapshot.sig.json` en tarball estricto (`ATTESTATION_MISSING_STRICT`).
+  - `ODKN-E009`: `.odkn/policy/<concept_id>.policy.json` incumple `odkn-governance-hint.schema.json` o no declara `"authoritative": false` (`POLICY_SCHEMA_INVALID`, `POLICY_AUTHORITATIVE_TRUE`).
+  - `ODKN-E010`: `.odkn/access/<concept_id>.access.json` incumple `odkn-access-descriptor.schema.json` o contiene claves prohibidas (`env_allowlist`, `secret_ref`, `env`, `binary_sha256`, shells o `argv_template[]` sin `--` antes de placeholders) (`ACCESS_SCHEMA_INVALID`, `CLI_FORBIDDEN_FIELD`).
 - **Warnings de perfil y frescura (nunca rompen conformidad OKF v0.3 en modo `discovery`):**
   - `ODKN-W001`: `contracts` presente en categoría `generic`, `metric` o `computation`.
   - `ODKN-W002`: `lineage` presente en categoría `generic`.
@@ -273,6 +275,12 @@ Conforme a OKF §3.2 ([`SPEC.md#L115`](../../SPEC.md#L115)), todos los artefacto
   - `ODKN-W008`: lista de revocación/raíz/snapshot offline vencida o ausente en `discovery` (`TRUST_ROOT_STALE_OR_MISSING`, `SNAPSHOT_EXPIRED`; escala a `ODKN-E007` en perfiles estrictos).
   - `ODKN-W009`: `drift.target_sha256` difiere de `.origin.json` (`ORIGIN_DIGEST_DRIFTED`, degradando `origin_verified` a `false`; error duro en `regulated`).
   - `ODKN-W010`: firma criptográficamente válida emitida por una llave no autorizada por el nodo en `discovery` (`SIGNER_UNAUTHORIZED`, `trusted_by_node: false`; escala a `ODKN-E007` en perfiles estrictos).
+  - `ODKN-W011`: `tabular-descriptor` en `.odkn/access/` omite `max_bytes_hint` (`TABULAR_UNBOUNDED_HINT`).
+  - `ODKN-W012`: concepto con `server-sql` o `cli-sandbox` carece de `.odkn/policy/<concept_id>.policy.json` (`PROTECTED_ACCESS_NO_POLICY`).
+- **Códigos de rechazo en tiempo de ejecución del consumidor (fuera de `odkn validate`):**
+  - `ODKN-RT001`: intento de ejecutar `cli-sandbox` en `discovery`, o `third-party-adapter` en `regulated` sin override explícito del operador.
+  - `ODKN-RT002`: `cli-sandbox` sin firma válida de `cli_executor_signer` o par `(binary_id, signer_id)` no autorizado en el registro local del operador.
+  - `ODKN-RT003`: fallo de digest OCI/`sha256` local del operador, violación de `argv_template[]` o origen no confiable en `pdp_uri`/`remediation_uri`.
 
 ---
 
@@ -327,6 +335,7 @@ La herramienta `odkn` se implementa como módulo y binario estático independien
 | **D12** | Sobres individuales multi-firma en `.odkn/attestations/concepts/<concept_id>.sig.json` + `index.sig.json` + `snapshot.sig.json` en `odkn pack`/release (sin `batches/`) | `batches/` mutables o `covered_concepts[]` actualizado por PR en `index.sig.json` | Conflictos de merge en PRs paralelos, búsqueda $O(B)$ y rollback en tarballs sin `.git/` | Permite PRs concurrentes sin conflictos y cierra rollback offline al empaquetar. |
 | **D13** | Motor `VerificationProvider` normalizado a W3C CID v1.0 + W3C Bitstring Status List v1.0 sin proveedores embebidos (`.odkn/trust/` como *hint*; confianza solo en `~/.config/odkn/trust_providers.yaml`) | Raíces fijas embebidas en el binario o confianza implícita en `.odkn/trust/` del tarball | Inyección de CAs maliciosas en tarballs y lock-in a un único proveedor de identidad | Permite coexistencia de `localpubkey`, `github`, `firmadigital.bo`, `oidcsession`, `did-webvh` y `gittuf` bajo soberanía del nodo. |
 | **D14** | Confianza ortogonal: `trust_tier` fiel a OKF §5.3 + `crypto_tier` + `origin_verified` (`.odkn/origins/`) + `observed_attestation` (`.odkn/drift/`) | Mezclar firmas de curación, firma de origen y observación CI en un solo campo | *Trust-washing* y ruptura de compatibilidad con consumidores OKF v0.3 (§11.2) | Separa inequívocamente quién curó el concepto, quién firmó los datos y qué observó CI. |
+| **D15** | Arquitectura en 3 capas desacopladas (`.odkn/access/`, `.odkn/policy/` con `"authoritative": false` + ODRL 2.2 JSON-LD intacto, `.odkn/manifest.json` + alias web opcional `.well-known/odkn.json`, sobres DSSE independientes con `attestation_role: custodian \| curator \| observer`, `wrapper_provenance`, degradación graciosa por capa y contrato HTTP RFC 9457 `401`/`403`/`428`) | Incrustar claves `x-okf-*` con `sha256` en `.md`, índices posicionales o pseudo-ODRL propietario | Ruptura de firmas humanas ante rotación operacional, suplantación institucional por terceros y gobernanza sin PEP | Permite habilitar Protocolo y Gobernanza declarativa sobre bundles OKF/ODKN v0.3 sin tocar `.md` ni `SPEC.md` ([`docs/designs/odkn-three-layer-dataspace-design.md`](../../docs/designs/odkn-three-layer-dataspace-design.md)). |
 
 ---
 
