@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/archivo",
+  "resources": [
+    {
+      "id": "r0",
+      "access_kind": "tabular-descriptor",
+      "distribution_ref": "file:///etc/passwd",
+      "connector_id": "duckdb-tabular",
+      "max_bytes_hint": 1024
+    }
+  ]
+}

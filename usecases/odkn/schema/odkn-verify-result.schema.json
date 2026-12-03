@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openknowledgeformat.org/usecases/odkn/schema/odkn-verify-result.schema.json",
+  "title": "ODKN v0.3 Verified Execution Plan (odkn verify --json)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "odkn_version",
+    "ok",
+    "concept_id",
+    "bundle_tlp_ceiling",
+    "effective_tlp",
+    "restricted",
+    "allow_external_llm_context",
+    "verified_hashes",
+    "resolved_local_paths",
+    "degraded_layers",
+    "bundle_findings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.3"
+    },
+    "odkn_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "concept_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bundle_tlp_ceiling": {
+      "type": "string",
+      "enum": ["", "TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT"]
+    },
+    "effective_tlp": {
+      "type": "string",
+      "enum": ["", "TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT"]
+    },
+    "restricted": {
+      "type": "boolean"
+    },
+    "allow_external_llm_context": {
+      "type": "boolean"
+    },
+    "verified_hashes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "resolved_local_paths": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "concept_report": {
+      "type": ["object", "null"]
+    },
+    "access_report": {
+      "type": ["object", "null"]
+    },
+    "policy_report": {
+      "type": ["object", "null"]
+    },
+    "access_descriptor": {
+      "type": ["object", "null"]
+    },
+    "governance_hint": {
+      "type": ["object", "null"]
+    },
+    "degraded_layers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "bundle_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "subcode": { "type": "string" },
+          "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+          "concept_id": { "type": "string" },
+          "path": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "error": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

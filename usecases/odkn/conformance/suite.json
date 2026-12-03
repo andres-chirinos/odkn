@@ -115,6 +115,28 @@
           "severity": "error"
         }
       ]
+    },
+    {
+      "id": "locator-forbidden-file",
+      "suite_tier": "three-layer",
+      "bundle_path": "cases/locator-forbidden-file",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": ".odkn/access/datasets/archivo.access.json",
+          "code": "ODKN-E003",
+          "subcode": "ACCESS_REF_INVALID",
+          "severity": "error"
+        },
+        {
+          "path": ".odkn/access/datasets/archivo.access.json",
+          "code": "ODKN-E010",
+          "subcode": "ACCESS_SCHEMA_INVALID",
+          "severity": "error"
+        }
+      ]
     }
   ]
 }
