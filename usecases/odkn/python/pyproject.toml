@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "odkn"
+version = "0.3.0"
+description = "Open Data Knowledge Network (ODKN v0.3) native Python SDK, validator, offline DSSE verifier, packager, and MCP server over OKF v0.3."
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "pyyaml>=6.0",
+    "jsonschema>=4.20",
+    "cryptography>=42.0",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+odkn = "odkn.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/odkn"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP"]
+ignore = ["E501"]
