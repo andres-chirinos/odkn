@@ -88,6 +88,57 @@
         ]
       }
     },
+    "rfc3339OrDate": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2}))?$"
+    },
+    "declaredCoverage": {
+      "type": "object",
+      "description": "Optional static declared temporal/spatial coverage (W3C DCAT-3 / RFC 7946).",
+      "properties": {
+        "temporal": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "start": { "$ref": "#/$defs/rfc3339OrDate" },
+                "end": {
+                  "anyOf": [
+                    { "type": "null" },
+                    { "$ref": "#/$defs/rfc3339OrDate" }
+                  ]
+                },
+                "accrual_periodicity": {
+                  "anyOf": [
+                    { "type": "null" },
+                    { "$ref": "#/$defs/isoDuration" }
+                  ]
+                }
+              },
+              "required": ["start"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "spatial_bbox": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "number" }
+            }
+          ]
+        }
+      },
+      "anyOf": [
+        { "required": ["temporal"], "properties": { "temporal": { "type": "object" } } },
+        { "required": ["spatial_bbox"], "properties": { "spatial_bbox": { "type": "array" } } }
+      ],
+      "additionalProperties": false
+    },
     "bundleXOdkn": {
       "type": "object",
       "description": "Profile configuration placed under x-odkn in the bundle root index.md.",
@@ -165,7 +216,8 @@
           { "required": ["drift"] },
           { "required": ["labels"] },
           { "required": ["in_series"] },
-          { "required": ["distributions"] }
+          { "required": ["distributions"] },
+          { "required": ["coverage"] }
         ]
       },
       "additionalProperties": true
@@ -484,6 +536,12 @@
             { "type": "null" },
             { "type": "array", "items": { "$ref": "#/$defs/relationEntry" } },
             { "$ref": "#/$defs/relationEntry" }
+          ]
+        },
+        "coverage": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/declaredCoverage" }
           ]
         }
       },

@@ -7,25 +7,57 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.3"
+      "enum": ["0.3", "0.4"]
     },
     "concept_id": {
       "$ref": "#/$defs/conceptId"
     },
     "resources": {
       "type": "array",
-      "minItems": 1,
-      "items": {
-        "oneOf": [
-          { "$ref": "#/$defs/tabularDescriptor" },
-          { "$ref": "#/$defs/serverSQL" },
-          { "$ref": "#/$defs/apiStream" },
-          { "$ref": "#/$defs/cliSandbox" }
-        ]
-      }
+      "minItems": 1
     }
   },
   "required": ["schema_version", "concept_id", "resources"],
+  "if": {
+    "properties": { "schema_version": { "const": "0.3" } },
+    "required": ["schema_version"]
+  },
+  "then": {
+    "properties": {
+      "resources": {
+        "items": {
+          "allOf": [
+            {
+              "oneOf": [
+                { "$ref": "#/$defs/tabularDescriptor" },
+                { "$ref": "#/$defs/serverSQL" },
+                { "$ref": "#/$defs/apiStream" },
+                { "$ref": "#/$defs/cliSandbox" }
+              ]
+            },
+            {
+              "not": { "required": ["capabilities"] }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "resources": {
+        "items": {
+          "oneOf": [
+            { "$ref": "#/$defs/tabularDescriptor" },
+            { "$ref": "#/$defs/serverSQL" },
+            { "$ref": "#/$defs/apiStream" },
+            { "$ref": "#/$defs/cliSandbox" },
+            { "$ref": "#/$defs/dataService" }
+          ]
+        }
+      }
+    }
+  },
   "additionalProperties": false,
   "$defs": {
     "conceptId": {
@@ -43,6 +75,10 @@
       "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
     },
     "connectorId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "capabilityTrait": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
     },
@@ -83,6 +119,12 @@
         "distribution_ref": { "$ref": "#/$defs/locatorRef" },
         "contract_ref": { "$ref": "#/$defs/locatorRef" },
         "connector_id": { "$ref": "#/$defs/connectorId" },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capabilityTrait" }
+        },
         "max_bytes_hint": { "type": "integer", "minimum": 1 }
       },
       "required": ["id", "access_kind", "distribution_ref", "connector_id"],
@@ -211,6 +253,69 @@
             "required": ["container_image_digest"]
           }
         }
+      ],
+      "additionalProperties": false
+    },
+    "dataService": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/resourceId" },
+        "access_kind": { "type": "string", "const": "data-service" },
+        "endpoint_uri": { "$ref": "#/$defs/httpsUri" },
+        "conforms_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "oneOf": [
+            { "$ref": "#/$defs/httpsUri" },
+            { "pattern": "^[a-z][a-z0-9-]*:[a-z0-9._-]+$" }
+          ]
+        },
+        "resource_selector": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9:._/-]{0,255}$",
+          "not": {
+            "pattern": "(^|/)\\.\\.($|/)"
+          }
+        },
+        "supported_formats": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9.+/;=_ -]*$"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capabilityTrait" }
+        },
+        "distribution_ref": { "$ref": "#/$defs/locatorRef" },
+        "contract_ref": { "$ref": "#/$defs/locatorRef" },
+        "max_bytes_hint": { "type": "integer", "minimum": 1 },
+        "max_features_hint": { "type": "integer", "minimum": 1 },
+        "read_only": { "type": "boolean" },
+        "connector_id": { "$ref": "#/$defs/connectorId" }
+      },
+      "required": [
+        "id",
+        "access_kind",
+        "endpoint_uri",
+        "conforms_to",
+        "resource_selector",
+        "supported_formats",
+        "read_only",
+        "connector_id"
+      ],
+      "anyOf": [
+        { "required": ["max_bytes_hint"] },
+        { "required": ["max_features_hint"] }
       ],
       "additionalProperties": false
     }
