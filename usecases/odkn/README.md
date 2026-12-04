@@ -284,6 +284,7 @@ Conforme a OKF §3.2 ([`SPEC.md#L115`](../../SPEC.md#L115)), todos los artefacto
   - `ODKN-W013`: frontmatter `.md` declara `hidden: true` o `visibility` distinto de `"public"` (`INLINE_HIDDEN_FLAG`); Git es una frontera de confianza indivisible y dichos flags no proveen control de acceso.
   - `ODKN-W014`: fallo en validación/sanitización de `.odkn/drift/<concept_id>.json` (`observed_profile` > 16 KiB `DRIFT_TOO_LARGE`, IPI detectada en `rule_ref` `DRIFT_IPI_REJECTED`, esquema o invariante inválido `DRIFT_SCHEMA_INVALID`, o `_run.json` corrupto `DRIFT_HEARTBEAT_INVALID`).
 - **Glosario normativo (DDD):** Ver [`GLOSSARY.md`](./GLOSSARY.md) para el lenguaje ubicuo de actores, entidades, niveles de acceso, clases de evidencia y diagnósticos de ODKN v0.4.
+- **Metodología operativa (v1):** Ver [`METHODOLOGY.md`](./METHODOLOGY.md) para la guía de curación Contract-First DRY, tablas `Classification`/`Crosswalk` longitudinales, flujo asistido por agentes y releases offline.
 - **Códigos de rechazo en tiempo de ejecución del consumidor (fuera de `odkn validate`):**
   - `ODKN-RT001`: intento de ejecutar `cli-sandbox` en `discovery`, o `third-party-adapter` en `regulated` sin override explícito del operador.
   - `ODKN-RT002`: `cli-sandbox` sin firma válida de `cli_executor_signer` o par `(binary_id, signer_id)` no autorizado en el registro local del operador.
@@ -396,4 +397,4 @@ La implementación de referencia `odkn` vive como paquete Python limpio e indepe
 - `python`: [./python/README.md](./python/README.md) - Native Python 3.11+ ODKN v0.3 package (`odkn`), Draft 2020-12 validator, offline Ed25519 DSSE verifier, packager, MCP stdio server, and Click CLI.
 - `schema`: Draft 2020-12 JSON Schemas for ODKN v0.3 frontmatter, attestations, access descriptors, governance hints, manifests, origins, drift, policy locks, provider CIDs, and verification results (non-code schema assets).
 - `conformance`: Offline conformance fixture suite (`suite.json` and `cases/`) exercising valid and negative ODKN v0.3 scenarios (non-code fixture assets).
-- `samples`: Worked `lapaz_movilidad` ODKN v0.3 sample bundle over OKF v0.3 (non-code bundle assets).
+- `samples`: Worked `lapaz_movilidad` (ODKN v0.3) and `presupuesto_longitudinal` (ODKN v0.4 self-explaining longitudinal methodology) sample bundles over OKF v0.3 (non-code bundle assets).
