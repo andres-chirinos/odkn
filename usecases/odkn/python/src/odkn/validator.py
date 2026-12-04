@@ -7,6 +7,7 @@ import json
 import posixpath
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from .models import (
     Finding,
     sort_findings,
 )
-from .okf import BundleFS, ConceptEntry, parse_document, resolve_bundle_path, walk_concepts
+from .okf import BundleFS, ConceptEntry, parse_document, parse_timestamp, resolve_bundle_path, walk_concepts
 from .schemas import load_default_validator
 from .tlp import (
     TLP_AMBER,
@@ -39,6 +40,7 @@ REDISTRIBUTABLE_SPDX = {
 RECOMMENDED_SKOS = {
     "skos:broader", "skos:narrower", "skos:related", "skos:exactMatch",
     "skos:closeMatch", "skos:broadMatch", "skos:narrowMatch", "skos:relatedMatch",
+    "dct:spatial", "dct:conformsTo", "dcat:theme",
 }
 RECOMMENDED_PROV = {"prov:wasDerivedFrom", "prov:wasGeneratedBy", "prov:used"}
 DEFAULT_TYPE_CATEGORY = {
@@ -53,8 +55,14 @@ DEFAULT_TYPE_CATEGORY = {
     "attested computation": "computation", "pipeline": "computation",
     "transformation": "computation", "job": "computation",
 }
-DATA_CONTRACT_PREFIXES = ("odcs/", "tableschema/", "jsonschema/", "avro/", "parquet/", "iceberg-rest/")
-SERVICE_CONTRACT_PREFIXES = ("openapi/", "asyncapi/", "graphql/", "protobuf/")
+DATA_CONTRACT_PREFIXES = (
+    "odcs/", "tableschema/", "jsonschema/", "avro/", "parquet/", "iceberg-rest/",
+    "dcat/", "ogc-wfs/", "ogc-wms/", "ogc-api/", "ckan/", "stac/", "openapi/",
+)
+SERVICE_CONTRACT_PREFIXES = (
+    "openapi/", "asyncapi/", "graphql/", "protobuf/",
+    "ogc-wfs/", "ogc-wms/", "ogc-api/", "ckan/", "stac/",
+)
 DISALLOWED_CURIE_SCHEMES = {"http", "https", "urn", "mailto", "file", "data", "javascript", "ftp"}
 SENSITIVE_COLS = {"email", "correo", "telefono", "phone", "ci", "dni", "ssn", "passport", "pasaporte"}
 
@@ -140,12 +148,24 @@ def _validate_schema(validator: Draft202012Validator, instance: Any) -> str:
     return errors[0].message
 
 
+def _normalize_yaml_value(val: Any) -> Any:
+    if isinstance(val, datetime):
+        return val.isoformat()
+    if isinstance(val, date):
+        return val.isoformat()
+    if isinstance(val, dict):
+        return {k: _normalize_yaml_value(v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_normalize_yaml_value(v) for v in val]
+    return val
+
+
 def _normalize_frontmatter(fm: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in fm.items():
         if v is None or v == "" or (isinstance(v, list) and len(v) == 0):
             continue
-        out[k] = v
+        out[k] = _normalize_yaml_value(v)
     return out
 
 
@@ -327,6 +347,28 @@ def _validate_concept(
                 code="ODKN-W004", severity=SEVERITY_WARNING, concept_id=c.concept_id,
                 path=c.rel_path, message=f"non-standard SKOS predicate {pred!r}",
             ))
+
+    coverage = xodkn.get("coverage")
+    if isinstance(coverage, dict):
+        bbox = coverage.get("spatial_bbox")
+        if isinstance(bbox, list) and len(bbox) == 4 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in bbox):
+            west, south, east, north = bbox
+            if not (-180 <= west <= 180 and -180 <= east <= 180 and -90 <= south <= 90 and -90 <= north <= 90 and south <= north):
+                findings.append(Finding(
+                    code="ODKN-E002", subcode="COVERAGE_INVALID", severity=SEVERITY_ERROR,
+                    concept_id=c.concept_id, path=c.rel_path,
+                    message=f"invalid WGS84 RFC 7946 spatial_bbox {bbox!r} (expected -180..180, -90..90, south <= north)",
+                ))
+        temporal = coverage.get("temporal")
+        if isinstance(temporal, dict) and temporal.get("start") and temporal.get("end"):
+            dt_start = parse_timestamp(temporal.get("start"))
+            dt_end = parse_timestamp(temporal.get("end"))
+            if dt_start is not None and dt_end is not None and dt_start > dt_end:
+                findings.append(Finding(
+                    code="ODKN-E002", subcode="COVERAGE_INVALID", severity=SEVERITY_ERROR,
+                    concept_id=c.concept_id, path=c.rel_path,
+                    message=f"coverage temporal start {temporal.get('start')!r} is after end {temporal.get('end')!r}",
+                ))
 
     def check_entries(section: str, entries: list[dict[str, Any]], require_hash_on_dual: bool, deprecated_err: bool) -> None:
         for entry in entries:
@@ -693,6 +735,23 @@ def _validate_concept_access(
                         concept_id=c.concept_id, path=access_path,
                         message=f"resources[{idx}].contract_ref {cref!r} not found in x-odkn.contracts[]",
                     ))
+        elif kind == "data-service":
+            dref = res.get("distribution_ref") or ""
+            if dref and dref not in dist_refs:
+                findings.append(Finding(
+                    code="ODKN-E003", subcode="ACCESS_REF_INVALID", severity=SEVERITY_ERROR,
+                    concept_id=c.concept_id, path=access_path,
+                    message=f"resources[{idx}].distribution_ref {dref!r} not found in x-odkn.distributions[]",
+                ))
+            cref = res.get("contract_ref") or ""
+            if cref and cref not in contract_refs:
+                findings.append(Finding(
+                    code="ODKN-E003", subcode="ACCESS_REF_INVALID", severity=SEVERITY_ERROR,
+                    concept_id=c.concept_id, path=access_path,
+                    message=f"resources[{idx}].contract_ref {cref!r} not found in x-odkn.contracts[]",
+                ))
+            if res.get("read_only") is False:
+                needs_policy = True
         elif kind == "server-sql":
             needs_policy = True
         elif kind == "cli-sandbox":
@@ -703,7 +762,7 @@ def _validate_concept_access(
         findings.append(Finding(
             code="ODKN-W012", subcode="PROTECTED_ACCESS_NO_POLICY", severity=SEVERITY_WARNING,
             concept_id=c.concept_id, path=access_path,
-            message="concept declares server-sql or cli-sandbox without .odkn/policy/<concept_id>.policy.json",
+            message="concept declares protected or writable access without .odkn/policy/<concept_id>.policy.json",
         ))
     return findings
 

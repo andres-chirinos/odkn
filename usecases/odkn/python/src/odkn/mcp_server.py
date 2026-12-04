@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from collections.abc import Mapping
@@ -15,6 +16,30 @@ from .providers import ProviderRegistry, VerificationProvider
 from .verifier import BundleVerifier
 
 UNIFORM_MCP_ERROR_MESSAGE = "resource unavailable or unauthorized"
+MCP_CONCEPT_PROFILES_MAX_BYTES = 32 << 10
+
+
+def _truncate_report_profiles(report_dict: dict[str, Any], max_bytes: int = MCP_CONCEPT_PROFILES_MAX_BYTES) -> dict[str, Any]:
+    """Enforce aggregate observed_profile byte budget on a copy for MCP get_concept."""
+    obs = report_dict.get("observed_attestation")
+    if not isinstance(obs, dict) or not isinstance(obs.get("distributions"), list):
+        return report_dict
+    out = copy.deepcopy(report_dict)
+    out_obs = out["observed_attestation"]
+    used = 0
+    truncated = False
+    for dist in out_obs["distributions"]:
+        if not isinstance(dist, dict) or dist.get("observed_profile") is None:
+            continue
+        size = len(json.dumps(dist["observed_profile"], separators=(",", ":")).encode("utf-8"))
+        if used + size > max_bytes:
+            dist["observed_profile"] = None
+            truncated = True
+        else:
+            used += size
+    if truncated:
+        out_obs["observed_profiles_truncated"] = True
+    return out
 
 
 class MCPServer:
@@ -69,6 +94,10 @@ class MCPServer:
                 "restricted": self.verifier.bundle_restricted,
                 "snapshot_valid_end": self.verifier.snapshot_valid_end,
             }
+            if self.verifier.drift_heartbeat_at is not None:
+                odkn_caps["drift_heartbeat_at"] = self.verifier.drift_heartbeat_at
+            if self.verifier.drift_git_main_sha is not None:
+                odkn_caps["drift_git_main_sha"] = self.verifier.drift_git_main_sha
             resp["result"] = {
                 "protocolVersion": "2024-11-05",
                 "serverInfo": {"name": "odkn-mcp", "version": ODKN_VERSION},
@@ -110,7 +139,7 @@ class MCPServer:
                     resp["result"] = rep.to_dict()
                 else:
                     resp["result"] = {
-                        "report": rep.to_dict(),
+                        "report": _truncate_report_profiles(rep.to_dict()),
                         "body": body,
                         "degraded_layers": dict(item.degraded_layers),
                         "tlp": item.effective_tlp,

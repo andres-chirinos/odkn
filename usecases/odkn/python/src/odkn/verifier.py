@@ -21,12 +21,13 @@ from .models import (
     ODKN_VERSION,
     SCHEMA_VERSION,
     SEVERITY_ERROR,
+    SEVERITY_WARNING,
     Finding,
     NodeTrustConfig,
     VerificationReport,
     VerifyConceptResult,
 )
-from .okf import BundleFS, ConceptEntry, parse_document, resolve_bundle_path
+from .okf import BundleFS, ConceptEntry, parse_document, parse_timestamp, resolve_bundle_path
 from .packager import open_bundle
 from .providers import ProviderRegistry, VerificationProvider
 from .schemas import load_def_validator
@@ -41,6 +42,8 @@ from .tlp import (
 from .validator import scan_ipi
 
 DRIFT_MAX_BYTES = 256 << 10
+DRIFT_PROFILE_MAX_BYTES = 16 << 10
+DRIFT_HEARTBEAT_MAX_BYTES = 16 << 10
 DRIFT_SUMMARY_MAX_CHARS = 512
 _DRIFT_DIST_ALLOWLIST = (
     "target_ref",
@@ -52,6 +55,7 @@ _DRIFT_DIST_ALLOWLIST = (
     "content_length",
     "last_modified",
     "range_probe",
+    "observed_profile",
 )
 
 
@@ -97,30 +101,139 @@ def passes_descriptor_min_trust(
     return False
 
 
-def _ingest_offline_drift(bundle: BundleFS, concept_id: str) -> tuple[str, dict[str, Any] | None]:
-    """Read and sanitize non-authoritative .odkn/drift/<concept_id>.json offline."""
+def _validate_observed_profile(
+    profile_obj: Any,
+    drift_rel: str,
+    concept_id: str,
+) -> tuple[dict[str, Any] | None, list[Finding]]:
+    """Validate a single distribution's observed_profile in isolation (16 KiB -> IPI -> schema/semantics)."""
+    if profile_obj is None:
+        return None, []
+    if not isinstance(profile_obj, dict):
+        return None, [Finding(
+            code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+            concept_id=concept_id, path=drift_rel, message="observed_profile must be a JSON object",
+        )]
+    encoded = json.dumps(profile_obj, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > DRIFT_PROFILE_MAX_BYTES:
+        return None, [Finding(
+            code="ODKN-W014", subcode="DRIFT_TOO_LARGE", severity=SEVERITY_WARNING,
+            concept_id=concept_id, path=drift_rel,
+            message=f"observed_profile exceeds {DRIFT_PROFILE_MAX_BYTES} bytes",
+        )]
+
+    for chk in profile_obj.get("checks") or []:
+        if isinstance(chk, dict):
+            rref = chk.get("rule_ref")
+            if isinstance(rref, str) and scan_ipi(rref):
+                return None, [Finding(
+                    code="ODKN-W014", subcode="DRIFT_IPI_REJECTED", severity=SEVERITY_WARNING,
+                    concept_id=concept_id, path=drift_rel,
+                    message="IPI payload detected in observed_profile.checks[].rule_ref",
+                )]
+
+    validator = load_def_validator("odkn-drift", "observedProfile")
+    errs = list(validator.iter_errors(profile_obj))
+    if errs:
+        return None, [Finding(
+            code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+            concept_id=concept_id, path=drift_rel,
+            message=f"observed_profile schema error: {errs[0].message}",
+        )]
+
+    bbox = profile_obj.get("observed_bbox")
+    if isinstance(bbox, list) and len(bbox) == 4:
+        w, s, e, n = bbox
+        if not (-180 <= w <= 180 and -180 <= e <= 180 and -90 <= s <= 90 and -90 <= n <= 90 and s <= n):
+            return None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel,
+                message="observed_profile.observed_bbox violates WGS84 / south <= north",
+            )]
+
+    obs_temp = profile_obj.get("observed_temporal")
+    if isinstance(obs_temp, dict):
+        t_start = parse_timestamp(obs_temp.get("start"))
+        t_end = parse_timestamp(obs_temp.get("end"))
+        if t_start is not None and t_end is not None and t_start > t_end:
+            return None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel,
+                message="observed_profile.observed_temporal start > end",
+            )]
+
+    for pair in profile_obj.get("gap_intervals") or []:
+        if isinstance(pair, list) and len(pair) == 2:
+            g_start = parse_timestamp(pair[0])
+            g_end = parse_timestamp(pair[1])
+            if g_start is not None and g_end is not None and g_start > g_end:
+                return None, [Finding(
+                    code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+                    concept_id=concept_id, path=drift_rel,
+                    message="observed_profile.gap_intervals entry has start > end",
+                )]
+
+    return profile_obj, []
+
+
+def _ingest_offline_drift(
+    bundle: BundleFS,
+    concept_id: str,
+) -> tuple[str, dict[str, Any] | None, list[Finding]]:
+    """Read and sanitize non-authoritative .odkn/drift/<concept_id>.json offline with ODKN-W014 diagnostics."""
     drift_rel = f".odkn/drift/{concept_id}.json"
     if not bundle.exists(drift_rel):
-        return "unknown", None
+        return "unknown", None, []
     try:
         raw = bundle.read_bytes(drift_rel)
         if len(raw) > DRIFT_MAX_BYTES:
-            return "unknown", None
+            return "unknown", None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_TOO_LARGE", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel,
+                message=f"drift file exceeds {DRIFT_MAX_BYTES} bytes",
+            )]
         doc = json.loads(raw.decode("utf-8"))
         if not isinstance(doc, dict):
-            return "unknown", None
+            return "unknown", None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel, message="drift document must be a JSON object",
+            )]
+
+        # Validate conceptDrift on a shallow copy with observed_profile stripped so a bad profile
+        # only degrades that distribution's observed_profile without collapsing concept drift_status.
+        doc_for_envelope = dict(doc)
+        if isinstance(doc.get("distributions"), list):
+            doc_for_envelope["distributions"] = [
+                {k: v for k, v in d.items() if k != "observed_profile"} if isinstance(d, dict) else d
+                for d in doc["distributions"]
+            ]
+
         validator = load_def_validator("odkn-drift", "conceptDrift")
-        if any(validator.iter_errors(doc)):
-            return "unknown", None
+        errs = list(validator.iter_errors(doc_for_envelope))
+        if errs:
+            return "unknown", None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel,
+                message=f"conceptDrift schema error: {errs[0].message}",
+            )]
         if doc.get("concept_id") != concept_id:
-            return "unknown", None
+            return "unknown", None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_CONCEPT_MISMATCH", severity=SEVERITY_WARNING,
+                concept_id=concept_id, path=drift_rel,
+                message=f"drift concept_id {doc.get('concept_id')!r} != {concept_id!r}",
+            )]
 
         summary = doc.get("summary")
         if isinstance(summary, str):
             summary = summary[:DRIFT_SUMMARY_MAX_CHARS]
             if scan_ipi(summary):
-                return "unknown", None
+                return "unknown", None, [Finding(
+                    code="ODKN-W014", subcode="DRIFT_IPI_REJECTED", severity=SEVERITY_WARNING,
+                    concept_id=concept_id, path=drift_rel,
+                    message="IPI payload detected in drift summary",
+                )]
 
+        diags: list[Finding] = []
         clean_dists: list[dict[str, Any]] = []
         for dist in doc.get("distributions") or []:
             if not isinstance(dist, dict):
@@ -128,8 +241,16 @@ def _ingest_offline_drift(bundle: BundleFS, concept_id: str) -> tuple[str, dict[
             for scan_field in ("target_ref", "etag"):
                 val = dist.get(scan_field)
                 if isinstance(val, str) and scan_ipi(val):
-                    return "unknown", None
-            projected = {k: dist[k] for k in _DRIFT_DIST_ALLOWLIST if k in dist}
+                    return "unknown", None, [Finding(
+                        code="ODKN-W014", subcode="DRIFT_IPI_REJECTED", severity=SEVERITY_WARNING,
+                        concept_id=concept_id, path=drift_rel,
+                        message=f"IPI payload detected in drift distribution {scan_field}",
+                    )]
+            projected = {k: dist[k] for k in _DRIFT_DIST_ALLOWLIST if k in dist and k != "observed_profile"}
+            if "observed_profile" in dist:
+                valid_prof, prof_diags = _validate_observed_profile(dist.get("observed_profile"), drift_rel, concept_id)
+                diags.extend(prof_diags)
+                projected["observed_profile"] = valid_prof
             clean_dists.append(projected)
 
         status = str(doc.get("status") or "unknown")
@@ -140,9 +261,40 @@ def _ingest_offline_drift(bundle: BundleFS, concept_id: str) -> tuple[str, dict[
         }
         if isinstance(summary, str):
             observed["summary"] = summary
-        return status, observed
-    except Exception:
-        return "unknown", None
+        return status, observed, diags
+    except Exception as exc:
+        return "unknown", None, [Finding(
+            code="ODKN-W014", subcode="DRIFT_SCHEMA_INVALID", severity=SEVERITY_WARNING,
+            concept_id=concept_id, path=drift_rel, message=f"drift parse error: {exc}",
+        )]
+
+
+def _ingest_drift_heartbeat(bundle: BundleFS) -> tuple[str | None, str | None, list[Finding]]:
+    """Ingest optional .odkn/drift/_run.json heartbeat (<= 16 KiB) with non-fatal ODKN-W014 diagnostics."""
+    hb_rel = ".odkn/drift/_run.json"
+    if not bundle.exists(hb_rel):
+        return None, None, []
+    try:
+        raw = bundle.read_bytes(hb_rel)
+        if len(raw) > DRIFT_HEARTBEAT_MAX_BYTES:
+            return None, None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_HEARTBEAT_INVALID", severity=SEVERITY_WARNING,
+                path=hb_rel, message=f"_run.json exceeds {DRIFT_HEARTBEAT_MAX_BYTES} bytes",
+            )]
+        doc = json.loads(raw.decode("utf-8"))
+        validator = load_def_validator("odkn-drift", "runHeartbeat")
+        errs = list(validator.iter_errors(doc))
+        if errs:
+            return None, None, [Finding(
+                code="ODKN-W014", subcode="DRIFT_HEARTBEAT_INVALID", severity=SEVERITY_WARNING,
+                path=hb_rel, message=f"runHeartbeat schema error: {errs[0].message}",
+            )]
+        return str(doc.get("run_at") or ""), str(doc.get("git_main_sha") or ""), []
+    except Exception as exc:
+        return None, None, [Finding(
+            code="ODKN-W014", subcode="DRIFT_HEARTBEAT_INVALID", severity=SEVERITY_WARNING,
+            path=hb_rel, message=f"invalid _run.json heartbeat: {exc}",
+        )]
 
 
 @dataclass
@@ -195,6 +347,8 @@ class BundleVerifier:
         self.index_sig_invalid: bool = False
         self.snapshot_invalid: bool = False
         self.snapshot_valid_end: str | None = None
+        self.drift_heartbeat_at: str | None = None
+        self.drift_git_main_sha: str | None = None
         self._cache: dict[str, _CachedConcept] = {}
         self.reload()
 
@@ -222,6 +376,11 @@ class BundleVerifier:
         self.snapshot_valid_end = (
             format_rfc3339_utc(vres.snapshot_valid_end) if vres.snapshot_valid_end is not None else None
         )
+        hb_at, hb_sha, hb_diags = _ingest_drift_heartbeat(self.bundle)
+        self.drift_heartbeat_at = hb_at
+        self.drift_git_main_sha = hb_sha
+        if hb_diags:
+            self.bundle_findings.extend(hb_diags)
 
         # Single-read: consume index.md bytes already verified in memory.
         ceiling = ""
@@ -246,9 +405,11 @@ class BundleVerifier:
             if rep is None:
                 continue
 
-            drift_status, observed = _ingest_offline_drift(self.bundle, c.concept_id)
+            drift_status, observed, drift_diags = _ingest_offline_drift(self.bundle, c.concept_id)
             rep.drift_status = drift_status
             rep.observed_attestation = observed
+            if drift_diags:
+                rep.diagnostics.extend(drift_diags)
 
             valid_tlps, _ = extract_tlp_tags(c.doc.frontmatter)
             eff_tlp = max(valid_tlps, key=tlp_rank) if valid_tlps else ceiling
@@ -417,14 +578,24 @@ class BundleVerifier:
 
         if concept_ok:
             if item.access_descriptor is not None:
+                resources_list = item.access_descriptor.get("resources") or []
                 has_cli = any(
                     isinstance(r, dict) and r.get("access_kind") == "cli-sandbox"
-                    for r in (item.access_descriptor.get("resources") or [])
+                    for r in resources_list
+                )
+                has_writable_ds = any(
+                    isinstance(r, dict)
+                    and r.get("access_kind") == "data-service"
+                    and r.get("read_only") is False
+                    for r in resources_list
                 )
                 if "policy" in item.degraded_layers or "access" in item.degraded_layers:
                     overall_ok = False
                     err_msg = err_msg or "access descriptor blocked fail-closed due to degraded layer"
-                elif not passes_descriptor_min_trust(item.access_report, self.min_trust, has_cli):
+                elif has_writable_ds and self.min_trust in ("", "discovery"):
+                    overall_ok = False
+                    err_msg = err_msg or "writable data-service blocked in discovery mode"
+                elif not passes_descriptor_min_trust(item.access_report, self.min_trust, has_cli or has_writable_ds):
                     overall_ok = False
                     err_msg = err_msg or f"access descriptor does not satisfy --min-trust {self.min_trust}"
                 else:
