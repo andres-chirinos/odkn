@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-drift-v0.3.json",
+  "title": "ODKN v0.3 External Drift State and Run Heartbeat Schema",
+  "description": "RE2-safe Draft 2020-12 schema for refs/heads/odkn-drift (<concept_id>.json) and global heartbeat (_run.json).",
+  "oneOf": [
+    { "$ref": "#/$defs/conceptDrift" },
+    { "$ref": "#/$defs/runHeartbeat" }
+  ],
+  "$defs": {
+    "rfc3339DateTime": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "rangeProbe": {
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["parquet", "csv", "http"] },
+        "byte_range": { "type": "string", "minLength": 1 },
+        "bytes_read": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["format", "bytes_read"],
+      "additionalProperties": false
+    },
+    "distributionDrift": {
+      "type": "object",
+      "properties": {
+        "target_ref": { "type": "string", "minLength": 1 },
+        "target_sha256": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/sha256Hex" }
+          ]
+        },
+        "probe_sha256": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/sha256Hex" }
+          ]
+        },
+        "etag": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        },
+        "range_probe": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/rangeProbe" }
+          ]
+        }
+      },
+      "required": ["target_ref"],
+      "additionalProperties": true
+    },
+    "conceptDrift": {
+      "type": "object",
+      "properties": {
+        "concept_id": { "type": "string", "minLength": 1 },
+        "checked_at": { "$ref": "#/$defs/rfc3339DateTime" },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "drifted", "network_error", "skipped_deprecated"]
+        },
+        "evidence_class": {
+          "type": "string",
+          "const": "observed_attestation"
+        },
+        "distributions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/distributionDrift" }
+        },
+        "tlog_receipt": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "object" }
+          ]
+        },
+        "tlsnotary_proof": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "maxLength": 1048576 }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        }
+      },
+      "required": ["concept_id", "checked_at", "status", "evidence_class", "distributions"],
+      "additionalProperties": true
+    },
+    "runHeartbeat": {
+      "type": "object",
+      "properties": {
+        "run_at": { "$ref": "#/$defs/rfc3339DateTime" },
+        "git_main_sha": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{40,64}$"
+        },
+        "concepts_checked": { "type": "integer", "minimum": 0 },
+        "drifted_count": { "type": "integer", "minimum": 0 },
+        "error_count": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["run_at", "git_main_sha", "concepts_checked", "drifted_count", "error_count"],
+      "additionalProperties": true
+    }
+  }
+}

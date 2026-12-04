@@ -95,6 +95,10 @@
         }
       }
     },
+    "snapshot_valid_end": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
     "error": {
       "type": "string"
     }

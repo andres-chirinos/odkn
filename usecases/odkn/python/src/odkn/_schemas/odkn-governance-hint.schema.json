@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-governance-hint-v0.3.json",
+  "title": "ODKN v0.3 Governance Hint Schema (Layer 3)",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/policy/<concept_id>.policy.json.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.3"
+    },
+    "concept_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9/_-]*$",
+      "not": {
+        "anyOf": [
+          { "pattern": "(^|/)\\.\\.($|/)" },
+          { "pattern": "\\.md$" }
+        ]
+      }
+    },
+    "authoritative": {
+      "type": "boolean",
+      "const": false
+    },
+    "access_tier_hint": {
+      "type": "string",
+      "enum": ["L0", "L1", "L2", "L3"]
+    },
+    "client_guardrails": {
+      "type": "object",
+      "properties": {
+        "allow_external_llm_context": { "type": "boolean" },
+        "has_personal_data": { "type": "boolean" }
+      },
+      "required": ["allow_external_llm_context", "has_personal_data"],
+      "additionalProperties": false
+    },
+    "odrl_policy_ref": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^\\.odkn/policy/[a-z0-9][a-z0-9/_-]*\\.odrl\\.jsonld$",
+          "not": { "pattern": "(^|/)\\.\\.($|/)" }
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      },
+      "required": ["path", "sha256"],
+      "additionalProperties": false
+    },
+    "enforcement": {
+      "type": "object",
+      "properties": {
+        "pdp_uri": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^\\s/?#]+(/[^\\s?#]*)?(\\?[^\\s#]*)?(#[^\\s]*)?$"
+        },
+        "auth_schemes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["none", "bearer", "oidc", "dpop-rfc9449", "edc-dsp-2025-1"]
+          }
+        },
+        "challenge_contract": {
+          "type": "string",
+          "const": "rfc9110-401-rfc6585-428-rfc9457"
+        }
+      },
+      "required": ["pdp_uri", "auth_schemes", "challenge_contract"],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "concept_id",
+    "authoritative",
+    "access_tier_hint",
+    "client_guardrails"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "access_tier_hint": { "enum": ["L1", "L2", "L3"] } },
+        "required": ["access_tier_hint"]
+      },
+      "then": {
+        "required": ["enforcement"]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

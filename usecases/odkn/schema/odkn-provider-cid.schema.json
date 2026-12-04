@@ -19,7 +19,13 @@
     },
     "signerRole": {
       "type": "string",
-      "enum": ["concept_signer", "bundle_maintainer"]
+      "enum": [
+        "concept_signer",
+        "bundle_maintainer",
+        "ops_signer",
+        "governance_signer",
+        "cli_executor_signer"
+      ]
     },
     "providerCid": {
       "type": "object",
@@ -108,11 +114,24 @@
                 "type": "array",
                 "items": { "type": "string", "minLength": 1 }
               },
+              "allowed_subjects": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "trust_provider_verified": { "type": "boolean" },
+              "config": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "root_sha256": { "$ref": "#/$defs/sha256Hex" }
             },
             "required": ["enabled"],
             "additionalProperties": false
           }
+        },
+        "custodians": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
         }
       },
       "additionalProperties": false

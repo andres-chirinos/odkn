@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-manifest-v0.3.json",
+  "title": "ODKN v0.3 Discovery Manifest Schema",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/manifest.json and optional HTTP alias .well-known/odkn.json.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.3"
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "concept_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9/_-]*$",
+            "not": {
+              "anyOf": [
+                { "pattern": "(^|/)\\.\\.($|/)" },
+                { "pattern": "\\.md$" }
+              ]
+            }
+          },
+          "access": {
+            "anyOf": [
+              { "type": "null" },
+              { "$ref": "#/$defs/artifactRef" }
+            ]
+          },
+          "policy": {
+            "anyOf": [
+              { "type": "null" },
+              { "$ref": "#/$defs/artifactRef" }
+            ]
+          },
+          "origins": {
+            "anyOf": [
+              { "type": "null" },
+              { "$ref": "#/$defs/artifactRef" }
+            ]
+          },
+          "attestations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["concept", "access", "policy"]
+                },
+                "path": { "$ref": "#/$defs/odknPath" },
+                "sha256": { "$ref": "#/$defs/sha256Hex" },
+                "attestation_roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": ["custodian", "curator", "observer"]
+                  }
+                }
+              },
+              "required": ["kind", "path", "sha256", "attestation_roles"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["concept_id", "attestations"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schema_version", "generated_at", "concepts"],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "odknPath": {
+      "type": "string",
+      "pattern": "^\\.odkn/[^\\s\\x00-\\x1f\\x7f]+$",
+      "not": { "pattern": "(^|/)\\.\\.($|/)" }
+    },
+    "artifactRef": {
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/odknPath" },
+        "sha256": { "$ref": "#/$defs/sha256Hex" }
+      },
+      "required": ["path", "sha256"],
+      "additionalProperties": false
+    }
+  }
+}

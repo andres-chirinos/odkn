@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-attestation-v0.3.json",
+  "title": "ODKN v0.3 Attestation Envelope Schema (Concept, Access, Policy, Index, Snapshot)",
+  "description": "RE2-safe Draft 2020-12 schema for .odkn/attestations/concepts/<concept_id>.sig.json, .odkn/attestations/{access,policy}/<concept_id>.{access,policy}.sig.json, index.sig.json, and snapshot.sig.json.",
+  "oneOf": [
+    { "$ref": "#/$defs/conceptAttestationFile" },
+    { "$ref": "#/$defs/indexAttestationFile" },
+    { "$ref": "#/$defs/snapshotAttestationFile" }
+  ],
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "rfc3339DateTime": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "providerId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "attestationEntry": {
+      "type": "object",
+      "properties": {
+        "provider_id": { "$ref": "#/$defs/providerId" },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/vnd.dsse.envelope.v1+json",
+            "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "application/vc+jwt"
+          ]
+        },
+        "envelope": { "type": "object" },
+        "bundle": { "type": "object" },
+        "jwt": { "type": "string", "minLength": 1 },
+        "tsa_token": {
+          "anyOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }]
+        },
+        "rekor_entry": {
+          "anyOf": [{ "type": "null" }, { "type": "object" }]
+        }
+      },
+      "required": ["provider_id", "mediaType"],
+      "additionalProperties": false
+    },
+    "conceptAttestationFile": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string", "const": "0.3" },
+        "concept_id": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "^urn:odkn:" }
+        },
+        "attestations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/attestationEntry" }
+        }
+      },
+      "required": ["schema_version", "concept_id", "attestations"],
+      "additionalProperties": false
+    },
+    "indexAttestationFile": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string", "const": "0.3" },
+        "kind": { "type": "string", "const": "index" },
+        "attestation": { "$ref": "#/$defs/attestationEntry" }
+      },
+      "required": ["schema_version", "kind", "attestation"],
+      "additionalProperties": false
+    },
+    "snapshotAttestationFile": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string", "const": "0.3" },
+        "kind": { "type": "string", "const": "snapshot" },
+        "expires_at": { "$ref": "#/$defs/rfc3339DateTime" },
+        "attestation": { "$ref": "#/$defs/attestationEntry" }
+      },
+      "required": ["schema_version", "kind", "expires_at", "attestation"],
+      "additionalProperties": false
+    }
+  }
+}

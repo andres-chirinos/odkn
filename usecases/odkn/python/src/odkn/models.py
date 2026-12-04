@@ -13,6 +13,7 @@ SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
 
 ROLE_CONCEPT_SIGNER = "concept_signer"
+ROLE_BUNDLE_MAINTAINER = "bundle_maintainer"
 ROLE_OPS_SIGNER = "ops_signer"
 ROLE_GOVERNANCE_SIGNER = "governance_signer"
 ROLE_CLI_EXECUTOR_SIGNER = "cli_executor_signer"
@@ -77,6 +78,8 @@ class AttributionResult:
         }
         if self.roles:
             out["roles"] = list(self.roles)
+        if self.valid_until is not None:
+            out["valid_until"] = self.valid_until
         return out
 
 
@@ -129,6 +132,7 @@ class VerifyConceptResult:
     governance_hint: dict[str, Any] | None = None
     degraded_layers: dict[str, str] = field(default_factory=dict)
     bundle_findings: list[Finding] = field(default_factory=list)
+    snapshot_valid_end: str | None = None
     error: str = ""
     schema_version: str = SCHEMA_VERSION
     odkn_version: str = ODKN_VERSION
@@ -153,6 +157,8 @@ class VerifyConceptResult:
             "degraded_layers": dict(self.degraded_layers),
             "bundle_findings": [f.to_dict() for f in self.bundle_findings],
         }
+        if self.snapshot_valid_end is not None:
+            out["snapshot_valid_end"] = self.snapshot_valid_end
         if self.error:
             out["error"] = self.error
         return out
@@ -165,6 +171,9 @@ class NodeProviderOverride:
     roles: list[str] = field(default_factory=list)
     public_keys: list[str] = field(default_factory=list)
     revoked: list[str] = field(default_factory=list)
+    allowed_subjects: list[str] = field(default_factory=list)
+    trust_provider_verified: bool = False
+    config: dict[str, Any] = field(default_factory=dict)
     root_sha256: str = ""
 
 
@@ -188,6 +197,9 @@ class NodeTrustConfig:
                     roles=list(pdata.get("roles") or []),
                     public_keys=list(pdata.get("public_keys") or []),
                     revoked=list(pdata.get("revoked") or []),
+                    allowed_subjects=list(pdata.get("allowed_subjects") or []),
+                    trust_provider_verified=bool(pdata.get("trust_provider_verified", False)),
+                    config=dict(pdata.get("config") or {}),
                     root_sha256=str(pdata.get("root_sha256") or ""),
                 )
         return cls(
