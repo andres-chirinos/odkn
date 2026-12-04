@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -174,6 +175,25 @@ class BundleFS:
         if not target.is_file():
             raise FileNotFoundError(clean)
         return target.read_bytes()
+
+    def sha256_file(self, rel_path: str, chunk_size: int = 65536) -> str:
+        """Compute lowercase hex SHA-256 of a bundle file via bounded streaming reads."""
+        clean = posixpath.normpath(rel_path.lstrip("/"))
+        if self._mem is not None:
+            if clean not in self._mem:
+                raise FileNotFoundError(clean)
+            return hashlib.sha256(self._mem[clean]).hexdigest()
+        target = self._safe_path(clean)
+        if not target.is_file():
+            raise FileNotFoundError(clean)
+        h = hashlib.sha256()
+        with target.open("rb") as fh:
+            while True:
+                chunk = fh.read(chunk_size)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest()
 
     def list_files(self, prefix: str = "") -> list[str]:
         norm_prefix = posixpath.normpath(prefix).lstrip("/") if prefix else ""
