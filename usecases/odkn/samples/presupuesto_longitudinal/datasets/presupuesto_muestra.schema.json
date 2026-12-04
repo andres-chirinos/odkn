@@ -1,0 +1,20 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    {
+      "name": "gestion",
+      "type": "integer",
+      "constraints": { "required": true, "minimum": 2022, "maximum": 2024 }
+    },
+    {
+      "name": "partida_codigo",
+      "type": "string",
+      "constraints": { "required": true, "pattern": "^[0-9]{5}$" }
+    },
+    {
+      "name": "monto_bob",
+      "type": "number",
+      "constraints": { "required": true, "minimum": 0 }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+source_code,target_code,valid_from,valid_to,cardinality,weight,rule_ref
+25200,25210,2023-01-01,,1:N,0.60,/rules/resolucion_split_25200.md
+25200,25220,2023-01-01,,1:N,0.40,/rules/resolucion_split_25200.md
+25900,,2023-01-01,,1:0,,/rules/resolucion_split_25200.md

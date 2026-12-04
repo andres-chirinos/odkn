@@ -10,9 +10,11 @@ import pytest
 
 from odkn import (
     BundleFS,
+    BundleVerifier,
     ValidationOptions,
     VerifyOptions,
     load_node_trust_config,
+    parse_document,
     sort_findings,
     validate_bundle_dir,
     verify_bundle_fs,
@@ -61,3 +63,30 @@ def test_lapaz_sample_bundle_valid() -> None:
     findings = validate_bundle_dir(sample_dir)
     errors = [f for f in findings if f.severity == "error"]
     assert errors == []
+
+
+def test_presupuesto_longitudinal_sample_bundle_valid() -> None:
+    sample_dir = ODKN_ROOT / "samples" / "presupuesto_longitudinal"
+    assert sample_dir.is_dir()
+    findings = validate_bundle_dir(sample_dir)
+    assert findings == []
+
+    verifier = BundleVerifier(sample_dir, min_trust="discovery", allow_default_paths=False)
+    assert verifier.bundle_findings == []
+    results = verifier.verify_all()
+    assert all(r.ok for r in results)
+    concept_ids = {r.concept_id for r in results}
+    expected = {
+        "datasets/presupuesto_2022_2024",
+        "classifications/clasificador_presupuestario",
+        "crosswalks/partidas_2022_2023",
+        "variables/partida_codigo",
+        "computations/harmonizar_partidas",
+        "rules/resolucion_split_25200",
+    }
+    assert expected.issubset(concept_ids)
+
+
+def test_methodology_okf_frontmatter() -> None:
+    doc = parse_document((ODKN_ROOT / "METHODOLOGY.md").read_bytes())
+    assert doc.frontmatter.get("type") == "Reference"

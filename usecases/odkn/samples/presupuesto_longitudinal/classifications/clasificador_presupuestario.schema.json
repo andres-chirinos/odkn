@@ -1,0 +1,11 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "code", "type": "string", "constraints": { "required": true, "pattern": "^[0-9]{5}$" } },
+    { "name": "label", "type": "string", "constraints": { "required": true } },
+    { "name": "parent_code", "type": "string", "constraints": { "required": false } },
+    { "name": "valid_from", "type": "date", "constraints": { "required": true } },
+    { "name": "valid_to", "type": "date", "constraints": { "required": false } },
+    { "name": "notes", "type": "string", "constraints": { "required": false } }
+  ]
+}

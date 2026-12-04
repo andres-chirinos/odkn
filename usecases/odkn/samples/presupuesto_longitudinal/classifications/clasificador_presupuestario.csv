@@ -1,0 +1,5 @@
+code,label,parent_code,valid_from,valid_to,notes
+25200,Estudios e Investigaciones y Auditorías Externas,25000,2020-01-01,2023-01-01,Dividida en 25210 y 25220 desde gestión 2023
+25210,Consultorías por Producto,25000,2023-01-01,,Creada por escisión de 25200
+25220,Auditorías Externas,25000,2023-01-01,,Creada por escisión de 25200
+25900,Servicios Técnicos Transitorios,25000,2020-01-01,2023-01-01,Partida retirada sin sucesora desde gestión 2023

@@ -1,0 +1,8 @@
+name: crosswalk-partidas-2022-2023
+title: Crosswalk Longitudinal de Partidas 2022-2023
+resources:
+  - name: partidas_2022_2023
+    path: partidas_2022_2023.csv
+    format: csv
+    mediatype: text/csv
+    schema: partidas_2022_2023.schema.json

@@ -1,0 +1,8 @@
+name: presupuesto-2022-2024
+title: Ejecución Presupuestaria Muestral 2022-2024
+resources:
+  - name: presupuesto_muestra
+    path: presupuesto_muestra.csv
+    format: csv
+    mediatype: text/csv
+    schema: presupuesto_muestra.schema.json

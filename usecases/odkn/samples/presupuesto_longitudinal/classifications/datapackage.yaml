@@ -1,0 +1,8 @@
+name: clasificador-presupuestario
+title: Clasificador Presupuestario de Objeto del Gasto
+resources:
+  - name: clasificador_presupuestario
+    path: clasificador_presupuestario.csv
+    format: csv
+    mediatype: text/csv
+    schema: clasificador_presupuestario.schema.json
