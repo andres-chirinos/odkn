@@ -137,6 +137,47 @@
           "severity": "error"
         }
       ]
+    },
+    {
+      "id": "v04-data-service-valid",
+      "suite_tier": "v0.4",
+      "bundle_path": "cases/v04-data-service-valid",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": []
+    },
+    {
+      "id": "v03-data-service-rejected",
+      "suite_tier": "v0.4",
+      "bundle_path": "cases/v03-data-service-rejected",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": ".odkn/access/datasets/demo.access.json",
+          "code": "ODKN-E010",
+          "subcode": "ACCESS_SCHEMA_INVALID",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "v04-coverage-bbox-invalid",
+      "suite_tier": "v0.4",
+      "bundle_path": "cases/v04-coverage-bbox-invalid",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "min_trust": "discovery",
+      "verify_crypto": false,
+      "expected_findings": [
+        {
+          "path": "datasets/demo.md",
+          "code": "ODKN-E002",
+          "subcode": "COVERAGE_INVALID",
+          "severity": "error"
+        }
+      ]
     }
   ]
 }

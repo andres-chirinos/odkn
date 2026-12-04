@@ -1,0 +1,19 @@
+{
+  "schema_version": "0.4",
+  "concept_id": "datasets/demo",
+  "resources": [
+    {
+      "id": "geoserver-wfs",
+      "access_kind": "data-service",
+      "endpoint_uri": "https://geo.example.org/wfs",
+      "conforms_to": "ogc-wfs:2.0",
+      "resource_selector": "demo:mapa_base",
+      "supported_formats": ["application/geo+json", "application/gml+xml"],
+      "capabilities": ["pagination", "spatial-bbox-filter"],
+      "distribution_ref": "https://geo.example.org/wfs",
+      "max_features_hint": 1000,
+      "read_only": true,
+      "connector_id": "ogc-wfs-client"
+    }
+  ]
+}
