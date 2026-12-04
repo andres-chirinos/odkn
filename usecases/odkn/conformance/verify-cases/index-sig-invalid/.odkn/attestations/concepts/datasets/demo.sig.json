@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/demo",
+  "attestations": [
+    {
+      "provider_id": "localpubkey",
+      "mediaType": "application/vnd.dsse.envelope.v1+json",
+      "envelope": {
+        "payloadType": "application/vnd.in-toto+json",
+        "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiZ2VuZXJhdGlvbiI6MSwicHJvdmlkZXJfaWQiOiJsb2NhbHB1YmtleSIsInNpZ25lZF9hdCI6IjIwMjYtMTItMDNUMTI6MDA6MDBaIiwic3VwZXJzZWRlc19kaWdlc3QiOm51bGx9LCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9vZGtuLm9yZy9hdHRlc3RhdGlvbi92MC4zIiwic3ViamVjdCI6W3siZGlnZXN0Ijp7InNoYTI1NiI6Ijg2MGY3YzM3YzI1MjMwMTIxMDAxZGMwN2Q4NWEyZmM0NzZhNzExYzVmZDZkN2NiOWY5NzVmYjY1NmRjODY2ZjUifSwibmFtZSI6ImRhdGFzZXRzL2RlbW8ubWQifSx7ImRpZ2VzdCI6eyJzaGEyNTYiOiIwMWE5MGEwODFkNjk3MWI4Njg0MGMzZmNhYThkZjg3OWFiOTQwNTI5ZTY3NjIxNmI2MDNhOWQ1ZWE1ZGI0NWM3In0sIm5hbWUiOiJhc3NldHMvZGF0YS5jc3YifV19",
+        "signatures": [
+          {
+            "keyid": "ed25519:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+            "sig": "7G2jWCRuVKAGzUN0Wj9u/J2wksI2IMOCwju+xr/HzV+Uh9xB9OqOrMF/uwBKQAzYVn1j+K+Q+KxSAEsvf9GfBw=="
+          }
+        ]
+      }
+    }
+  ]
+}

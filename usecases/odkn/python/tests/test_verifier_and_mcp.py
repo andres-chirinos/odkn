@@ -22,8 +22,9 @@ from odkn import (
     sign_concept_ed25519,
     sign_index_ed25519,
 )
+from odkn.attestation import sign_snapshot_ed25519
 from odkn.cli import main as cli_main
-from odkn.models import ROLE_CONCEPT_SIGNER, ROLE_GOVERNANCE_SIGNER, ROLE_OPS_SIGNER
+from odkn.models import ROLE_BUNDLE_MAINTAINER, ROLE_CONCEPT_SIGNER, ROLE_GOVERNANCE_SIGNER, ROLE_OPS_SIGNER
 from odkn.schemas import load_default_validator
 
 
@@ -44,6 +45,7 @@ okf_version: "0.3"
 title: Restricted Bundle
 description: Restricted TLP:AMBER bundle
 x-odkn:
+  did: "did:web:example.org:restricted"
   tlp_ceiling: "TLP:AMBER"
 ---
 # Restricted
@@ -84,19 +86,21 @@ Amber content.
     sign_concept_ed25519(bdir, "datasets/ok_amber.md", priv, key_id, now=now)
     sign_artifact_ed25519(bdir, "datasets/ok_amber", "access", priv, key_id, now=now)
     sign_artifact_ed25519(bdir, "datasets/ok_amber", "policy", priv, key_id, now=now)
+    sign_snapshot_ed25519(bdir, priv, key_id, now=now)
 
+    all_roles = [ROLE_CONCEPT_SIGNER, ROLE_BUNDLE_MAINTAINER, ROLE_OPS_SIGNER, ROLE_GOVERNANCE_SIGNER]
     cfg = NodeTrustConfig(providers={
         "localpubkey": NodeProviderOverride(
             enabled=True,
             entity_type="individual",
-            roles=[ROLE_CONCEPT_SIGNER, ROLE_OPS_SIGNER, ROLE_GOVERNANCE_SIGNER],
+            roles=all_roles,
             public_keys=[key_id],
         )
     })
     trust_yaml = tmp_path / "trust_providers.yaml"
     trust_yaml.write_text(
         f"providers:\n  localpubkey:\n    enabled: true\n    entity_type: individual\n"
-        f"    roles: [{ROLE_CONCEPT_SIGNER}, {ROLE_OPS_SIGNER}, {ROLE_GOVERNANCE_SIGNER}]\n"
+        f"    roles: [{', '.join(all_roles)}]\n"
         f"    public_keys: [{key_id!r}]\n",
         encoding="utf-8",
     )
@@ -127,7 +131,8 @@ def test_verified_execution_plan_schema_and_anti_toctou(tmp_path: Path) -> None:
 def test_fail_closed_on_corrupted_policy_and_index_sig_invalid(tmp_path: Path) -> None:
     bdir, cfg, _, now = _make_signed_bundle(tmp_path)
 
-    # Corrupt .policy.json -> must fail-closed even in discovery because bundle is TLP:AMBER.
+    # Corrupt .policy.json (without snapshot.sig.json) -> must fail-closed even in discovery because bundle is TLP:AMBER.
+    (bdir / ".odkn" / "attestations" / "snapshot.sig.json").unlink()
     _write(bdir / ".odkn" / "policy" / "datasets" / "ok_amber.policy.json", "{not-valid-json")
     v_corrupt = BundleVerifier(bdir, min_trust="discovery", node_config=cfg, now=now)
     plan = v_corrupt.verify_concept("datasets/ok_amber")
@@ -161,7 +166,11 @@ def test_mcp_server_signaling_and_uniform_anti_oracle(tmp_path: Path) -> None:
     resps = [json.loads(line) for line in out_buf.getvalue().strip().splitlines()]
 
     odkn_cap = resps[0]["result"]["capabilities"]["experimental"]["odkn"]
-    assert odkn_cap == {"bundle_tlp_ceiling": "TLP:AMBER", "restricted": True}
+    assert odkn_cap == {
+        "bundle_tlp_ceiling": "TLP:AMBER",
+        "restricted": True,
+        "snapshot_valid_end": "2027-01-02T12:00:00Z",
+    }
     assert resps[1]["result"]["tlp"] == "TLP:AMBER"
     assert resps[1]["result"]["allow_external_llm_context"] is False
     assert resps[2]["error"]["message"] == UNIFORM_MCP_ERROR_MESSAGE

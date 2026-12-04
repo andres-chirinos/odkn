@@ -1,0 +1,13 @@
+{
+  "concept_id": "datasets/demo",
+  "checked_at": "2026-12-03T12:00:00Z",
+  "status": "ok",
+  "evidence_class": "observed_attestation",
+  "summary": "All distributions reachable and unchanged.",
+  "distributions": [
+    {
+      "target_ref": "https://example.org/data.csv",
+      "etag": "\"v1\""
+    }
+  ]
+}

@@ -2,5 +2,7 @@ providers:
   localpubkey:
     enabled: true
     entity_type: individual
+    roles:
+      - concept_signer
     public_keys:
       - "ed25519:bbd3e66da59980d39166c0f3c77914447ee42b276989dc4cd0e00414c37bafcb"

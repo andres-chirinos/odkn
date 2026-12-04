@@ -1,0 +1,13 @@
+providers:
+  localpubkey:
+    enabled: true
+    entity_type: individual
+    roles:
+      - concept_signer
+      - bundle_maintainer
+      - ops_signer
+      - governance_signer
+    public_keys:
+      - "ed25519:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+custodians:
+  "datasets/demo": "ed25519:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"

@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/demo",
+  "resources": [
+    {
+      "id": "r0",
+      "access_kind": "tabular-descriptor",
+      "distribution_ref": "assets/data.csv",
+      "connector_id": "duckdb-tabular",
+      "max_bytes_hint": 999999
+    }
+  ]
+}

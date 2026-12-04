@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/demo",
+  "attestations": [
+    {
+      "provider_id": "localpubkey",
+      "mediaType": "application/vnd.dsse.envelope.v1+json",
+      "envelope": {
+        "payloadType": "application/vnd.in-toto+json",
+        "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYXR0ZXN0YXRpb25fcm9sZSI6ImN1cmF0b3IiLCJnZW5lcmF0aW9uIjoxLCJwcm92aWRlcl9pZCI6ImxvY2FscHVia2V5Iiwic2lnbmVkX2F0IjoiMjAyNi0xMi0wM1QxMjowMDowMFoiLCJzdXBlcnNlZGVzX2RpZ2VzdCI6bnVsbH0sInByZWRpY2F0ZVR5cGUiOiJodHRwczovL29ka24ub3JnL2F0dGVzdGF0aW9uL3YwLjMiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiYzE0MTY1MDFiNmZmMWU4ZGExMzFiYTllMzU3MGM0NDUwOGNkZTI4YmUyNjg4MjQ1NDY3NTNiODYzZWZiY2UxYiJ9LCJuYW1lIjoiLm9ka24vYWNjZXNzL2RhdGFzZXRzL2RlbW8uYWNjZXNzLmpzb24ifV19",
+        "signatures": [
+          {
+            "keyid": "ed25519:d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+            "sig": "ym9WfWMQzJEDYxTIKKSeQjBUYFgFCYHxPYFG549o8JLswfWskOj0DBWUk08UDZxriaouH7JSUFp7Z3UR6C7OCg=="
+          }
+        ]
+      }
+    }
+  ]
+}

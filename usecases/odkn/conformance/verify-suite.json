@@ -1,0 +1,125 @@
+{
+  "schema_version": "0.3",
+  "description": "Language-independent ODKN v0.3 verification conformance suite (evaluated with fixed now and allow_default_paths=false).",
+  "cases": [
+    {
+      "id": "valid-signed-snapshot",
+      "bundle_path": "verify-cases/valid-signed-snapshot",
+      "trust_config_path": "verify-cases/valid-signed-snapshot/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": true,
+        "snapshot_valid_end": "2027-01-02T12:00:00Z",
+        "drift_status": "ok"
+      }
+    },
+    {
+      "id": "index-sig-invalid",
+      "bundle_path": "verify-cases/index-sig-invalid",
+      "trust_config_path": "verify-cases/index-sig-invalid/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "discovery",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "bundle_subcodes": [
+          "INDEX_SIG_INVALID"
+        ]
+      }
+    },
+    {
+      "id": "corrupted-policy-amber",
+      "bundle_path": "verify-cases/corrupted-policy-amber",
+      "trust_config_path": "verify-cases/corrupted-policy-amber/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "discovery",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "degraded_layers": [
+          "policy"
+        ]
+      }
+    },
+    {
+      "id": "sig-expired",
+      "bundle_path": "verify-cases/sig-expired",
+      "trust_config_path": "verify-cases/sig-expired/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "concept_subcodes": [
+          "SIG_EXPIRED"
+        ]
+      }
+    },
+    {
+      "id": "sig-duplicate-envelope",
+      "bundle_path": "verify-cases/sig-duplicate-envelope",
+      "trust_config_path": "verify-cases/sig-duplicate-envelope/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "concept_subcodes": [
+          "SIG_DUPLICATE_ENVELOPE"
+        ]
+      }
+    },
+    {
+      "id": "authority-claim-unauthorized",
+      "bundle_path": "verify-cases/authority-claim-unauthorized",
+      "trust_config_path": "verify-cases/authority-claim-unauthorized/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "concept_subcodes": [
+          "AUTHORITY_CLAIM_UNAUTHORIZED"
+        ]
+      }
+    },
+    {
+      "id": "layer2-degraded",
+      "bundle_path": "verify-cases/layer2-degraded",
+      "trust_config_path": "verify-cases/layer2-degraded/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "degraded_layers": [
+          "access"
+        ]
+      }
+    },
+    {
+      "id": "snapshot-policy-stripped",
+      "bundle_path": "verify-cases/snapshot-policy-stripped",
+      "trust_config_path": "verify-cases/snapshot-policy-stripped/trust_providers.yaml",
+      "concept_id": "datasets/demo",
+      "min_trust": "production",
+      "evaluation_time": "2026-12-03T12:00:00Z",
+      "allow_default_paths": false,
+      "expected": {
+        "ok": false,
+        "bundle_subcodes": [
+          "SIG_ASSET_OMITTED"
+        ]
+      }
+    }
+  ]
+}

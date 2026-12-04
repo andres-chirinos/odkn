@@ -1,0 +1,10 @@
+{
+  "schema_version": "0.3",
+  "concept_id": "datasets/demo",
+  "authoritative": false,
+  "access_tier_hint": "L0",
+  "client_guardrails": {
+    "has_personal_data": false,
+    "allow_external_llm_context": true
+  }
+}
