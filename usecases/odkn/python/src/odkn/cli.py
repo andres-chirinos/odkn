@@ -1,32 +1,82 @@
-"""ODKN v0.3 CLI (`odkn validate`, `odkn verify`, `odkn pack`, `odkn mcp serve`)."""
+"""ODKN v0.3 CLI (`odkn validate`, `odkn verify`, `odkn sign`, `odkn pack`, `odkn trust`, `odkn mcp`)."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import click
+import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    PublicFormat,
+    load_pem_private_key,
+    load_pem_public_key,
+)
 
-from .attestation import VerifyOptions, load_node_trust_config, verify_bundle_fs
+from .attestation import (
+    VerifyOptions,
+    ed25519_key_id,
+    load_node_trust_config,
+    sign_artifact_ed25519,
+    sign_bundle_layers,
+    sign_concept_ed25519,
+    sign_index_ed25519,
+    sign_snapshot_ed25519,
+    verify_bundle_fs,
+)
 from .mcp_server import MCPServer
-from .models import SEVERITY_ERROR, sort_findings
+from .models import (
+    ATTESTATION_ROLE_CURATOR,
+    ATTESTATION_ROLE_CUSTODIAN,
+    ATTESTATION_ROLE_OBSERVER,
+    ROLE_BUNDLE_MAINTAINER,
+    ROLE_CONCEPT_SIGNER,
+    SEVERITY_ERROR,
+    sort_findings,
+)
 from .packager import open_bundle, pack_bundle_tar_gz
 from .validator import ValidationOptions, validate_bundle_fs
 from .verifier import BundleVerifier
 
 
-def _parse_now(now_str: str) -> datetime | None:
-    if not now_str:
+def _parse_rfc3339(ts_str: str, opt_name: str = "--now") -> datetime | None:
+    if not ts_str:
         return None
-    s = now_str.strip()
+    s = ts_str.strip()
     if s.endswith("Z"):
         s = s[:-1] + "+00:00"
     try:
         dt = datetime.fromisoformat(s)
         return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
     except ValueError as exc:
-        raise click.ClickException(f"invalid --now RFC3339 timestamp {now_str!r}: {exc}") from exc
+        raise click.ClickException(f"invalid {opt_name} RFC3339 timestamp {ts_str!r}: {exc}") from exc
+
+
+def _load_ed25519_private_key(key_path: str) -> Ed25519PrivateKey:
+    raw = Path(key_path).read_bytes()
+    env_pass = os.environ.get("ODKN_KEY_PASSPHRASE")
+    password: bytes | None = env_pass.encode("utf-8") if env_pass is not None else None
+    try:
+        key = load_pem_private_key(raw, password=password)
+    except TypeError:
+        pw = click.prompt("Key passphrase", hide_input=True)
+        key = load_pem_private_key(raw, password=pw.encode("utf-8"))
+    if not isinstance(key, Ed25519PrivateKey):
+        raise click.ClickException("only Ed25519 PKCS#8 private keys are supported")
+    return key
+
+
+def _public_key_to_kid(pub_path: str) -> str:
+    raw = Path(pub_path).read_bytes()
+    key = load_pem_public_key(raw)
+    if not isinstance(key, Ed25519PublicKey):
+        raise click.ClickException(f"only Ed25519 public keys are supported: {pub_path}")
+    return f"ed25519:{key.public_bytes(Encoding.Raw, PublicFormat.Raw).hex()}"
 
 
 @click.group()
@@ -44,6 +94,8 @@ def main() -> None:
 @click.option("--require-signed", is_flag=True, help="Fail if any concept lacks a valid attestation")
 @click.option("--min-trust", default="discovery", help="Minimum trust profile (discovery|production|regulated)")
 @click.option("--trust-config", default="", help="Path to node trust_providers.yaml")
+@click.option("--state-dir", default="", help="Directory for monotonic anti-rollback snapshot state")
+@click.option("--no-default-trust-config", is_flag=True, help="Do not load ~/.config/odkn/trust_providers.yaml")
 @click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 evaluation timestamp")
 @click.option("--json", "as_json", is_flag=True, help="Output findings as JSON")
 def validate_cmd(
@@ -56,6 +108,8 @@ def validate_cmd(
     require_signed: bool,
     min_trust: str,
     trust_config: str,
+    state_dir: str,
+    no_default_trust_config: bool,
     now_str: str,
     as_json: bool,
 ) -> None:
@@ -78,8 +132,12 @@ def validate_cmd(
     )
 
     if verify_crypto or require_signed:
-        eval_now = _parse_now(now_str)
-        cfg = load_node_trust_config(trust_config)
+        eval_now = _parse_rfc3339(now_str, "--now")
+        try:
+            cfg = load_node_trust_config(trust_config, allow_default_paths=not no_default_trust_config)
+        except Exception as exc:
+            click.echo(f"error: {exc}", err=True)
+            sys.exit(2)
         vres = verify_bundle_fs(
             bfs,
             VerifyOptions(
@@ -87,6 +145,7 @@ def validate_cmd(
                 require_signed=require_signed,
                 min_trust=min_trust,
                 now=eval_now,
+                state_dir=Path(state_dir) if state_dir else None,
             ),
         )
         findings.extend(vres.bundle_findings)
@@ -115,6 +174,8 @@ def validate_cmd(
 @click.option("--stdin", "stdin_mode", is_flag=True, help="Persistent NDJSON worker reading stdin")
 @click.option("--min-trust", default="discovery", help="Minimum trust profile (discovery|production|regulated)")
 @click.option("--trust-config", default="", help="Path to node trust_providers.yaml")
+@click.option("--state-dir", default="", help="Directory for monotonic anti-rollback snapshot state")
+@click.option("--no-default-trust-config", is_flag=True, help="Do not load ~/.config/odkn/trust_providers.yaml")
 @click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 evaluation timestamp")
 @click.option("--json", "as_json", is_flag=True, default=True, help="Output Verified Execution Plan as JSON")
 def verify_cmd(
@@ -124,6 +185,8 @@ def verify_cmd(
     stdin_mode: bool,
     min_trust: str,
     trust_config: str,
+    state_dir: str,
+    no_default_trust_config: bool,
     now_str: str,
     as_json: bool,
 ) -> None:
@@ -134,9 +197,16 @@ def verify_cmd(
         sys.exit(2)
 
     try:
-        eval_now = _parse_now(now_str)
-        cfg = load_node_trust_config(trust_config)
-        verifier = BundleVerifier(bundle_path, min_trust=min_trust, node_config=cfg, now=eval_now)
+        eval_now = _parse_rfc3339(now_str, "--now")
+        cfg = load_node_trust_config(trust_config, allow_default_paths=not no_default_trust_config)
+        verifier = BundleVerifier(
+            bundle_path,
+            min_trust=min_trust,
+            node_config=cfg,
+            now=eval_now,
+            state_dir=Path(state_dir) if state_dir else None,
+            allow_default_paths=not no_default_trust_config,
+        )
     except Exception as exc:
         click.echo(f"error: {exc}", err=True)
         sys.exit(2)
@@ -177,7 +247,11 @@ def verify_cmd(
         action = req.get("action")
         if action == "reload":
             verifier.reload()
-            payload = {"ok": not verifier.index_sig_invalid, "action": "reload"}
+            payload = {
+                "ok": not (verifier.index_sig_invalid or verifier.snapshot_invalid),
+                "action": "reload",
+                "snapshot_valid_end": verifier.snapshot_valid_end,
+            }
             if req_id is not None:
                 payload["id"] = req_id
             sys.stdout.write(json.dumps(payload) + "\n")
@@ -198,12 +272,177 @@ def verify_cmd(
         sys.stdout.flush()
 
 
+@main.command("sign")
+@click.argument("bundle_path")
+@click.option("--key", "key_path", required=True, help="Path to Ed25519 PKCS#8 PEM private key")
+@click.option("--key-id", default="", help="Override keyid (defaults to ed25519:<pub_hex>)")
+@click.option("--concept", "concepts", multiple=True, help="Concept ID to sign (repeatable)")
+@click.option("--index", "sign_idx", is_flag=True, help="Sign index.md -> index.sig.json")
+@click.option("--access", "sign_access", is_flag=True, help="Sign Layer 2 .access.json for selected --concept(s)")
+@click.option("--policy", "sign_policy", is_flag=True, help="Sign Layer 3 .policy.json for selected --concept(s)")
+@click.option("--snapshot", "sign_snap", is_flag=True, help="Sign snapshot.sig.json")
+@click.option("--all", "sign_all", is_flag=True, help="Sign all concepts, existing layers, index, and snapshot")
+@click.option(
+    "--role",
+    "attestation_role",
+    type=click.Choice([ATTESTATION_ROLE_CUSTODIAN, ATTESTATION_ROLE_CURATOR, ATTESTATION_ROLE_OBSERVER]),
+    default=ATTESTATION_ROLE_CUSTODIAN,
+    help="Attestation role recorded in DSSE predicate",
+)
+@click.option("--expires-at", "expires_str", default="", help="UTC RFC3339 expiration timestamp")
+@click.option("--generation", default=1, type=int, help="Monotonic generation number (>= 1)")
+@click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 signing timestamp")
+def sign_cmd(
+    bundle_path: str,
+    key_path: str,
+    key_id: str,
+    concepts: tuple[str, ...],
+    sign_idx: bool,
+    sign_access: bool,
+    sign_policy: bool,
+    sign_snap: bool,
+    sign_all: bool,
+    attestation_role: str,
+    expires_str: str,
+    generation: int,
+    now_str: str,
+) -> None:
+    """Sign ODKN bundle layers offline using Ed25519 DSSE v1.0."""
+    if not (sign_all or concepts or sign_idx or sign_access or sign_policy or sign_snap):
+        raise click.ClickException("specify at least one of --all, --concept, --index, --access, --policy, or --snapshot")
+
+    priv = _load_ed25519_private_key(key_path)
+    kid = key_id or ed25519_key_id(priv)
+    now_dt = _parse_rfc3339(now_str, "--now")
+    exp_dt = _parse_rfc3339(expires_str, "--expires-at")
+
+    written: list[Path] = []
+    if sign_all:
+        res_map = sign_bundle_layers(
+            bundle_path,
+            priv,
+            key_id=kid,
+            generation=generation,
+            expires_at=exp_dt,
+            now=now_dt,
+            attestation_role=attestation_role,
+        )
+        written.extend(res_map.values())
+    else:
+        for cid in concepts:
+            rel = cid if cid.endswith(".md") else f"{cid}.md"
+            written.append(sign_concept_ed25519(
+                bundle_path, rel, priv, kid,
+                now=now_dt, attestation_role=attestation_role, expires_at=exp_dt, generation=generation,
+            ))
+            clean_cid = rel.removesuffix(".md")
+            if sign_access:
+                written.append(sign_artifact_ed25519(
+                    bundle_path, clean_cid, "access", priv, kid,
+                    attestation_role=attestation_role, now=now_dt, expires_at=exp_dt, generation=generation,
+                ))
+            if sign_policy:
+                written.append(sign_artifact_ed25519(
+                    bundle_path, clean_cid, "policy", priv, kid,
+                    attestation_role=attestation_role, now=now_dt, expires_at=exp_dt, generation=generation,
+                ))
+        if sign_idx:
+            written.append(sign_index_ed25519(
+                bundle_path, priv, kid, now=now_dt, expires_at=exp_dt, generation=generation,
+            ))
+        if sign_snap:
+            written.append(sign_snapshot_ed25519(
+                bundle_path, priv, kid, expires_at=exp_dt, generation=generation, now=now_dt,
+            ))
+
+    for p in written:
+        click.echo(str(p))
+
+
 @main.command("pack")
 @click.argument("bundle_path")
 @click.option("-o", "--output", "out_path", required=True, help="Output .tar.gz archive path")
 def pack_cmd(bundle_path: str, out_path: str) -> None:
     """Package bundle into a portable .tar.gz preserving .odkn/ and excluding .git/."""
     pack_bundle_tar_gz(bundle_path, out_path)
+
+
+@main.group("trust")
+def trust_group() -> None:
+    """Manage local node trust configuration."""
+
+
+@trust_group.command("init")
+@click.option("--local-only", is_flag=True, required=True, help="Initialize offline localpubkey-only trust config")
+@click.option("-o", "--output", "out_path", default="", help="Output YAML path (defaults to ~/.config/odkn/trust_providers.yaml)")
+@click.option("--key", "pub_keys", multiple=True, help="Path to Ed25519 PEM public key (repeatable)")
+@click.option("--subject", "subjects", multiple=True, help="Explicit ed25519:<hex> public key ID (repeatable)")
+@click.option("--role", "roles", multiple=True, help="Signer role to grant (repeatable)")
+@click.option(
+    "--entity-type",
+    type=click.Choice(["individual", "institution", "automation"]),
+    default="individual",
+    help="Entity type assigned to localpubkey signers",
+)
+@click.option("--from-bundle", default="", help="Optional bundle path to import ed25519 keyids from existing attestations")
+@click.option("--force", is_flag=True, help="Overwrite existing trust_providers.yaml")
+def trust_init_cmd(
+    local_only: bool,
+    out_path: str,
+    pub_keys: tuple[str, ...],
+    subjects: tuple[str, ...],
+    roles: tuple[str, ...],
+    entity_type: str,
+    from_bundle: str,
+    force: bool,
+) -> None:
+    """Initialize a node-level localpubkey trust_providers.yaml offline."""
+    _ = local_only
+    target = Path(out_path) if out_path else (Path.home() / ".config" / "odkn" / "trust_providers.yaml")
+    if target.exists() and not force:
+        raise click.ClickException(f"refusing to overwrite existing {target} without --force")
+
+    collected_keys: list[str] = []
+    for kp in pub_keys:
+        kid = _public_key_to_kid(kp)
+        if kid not in collected_keys:
+            collected_keys.append(kid)
+    for subj in subjects:
+        if subj not in collected_keys:
+            collected_keys.append(subj)
+
+    if from_bundle:
+        bfs = open_bundle(from_bundle)
+        for rel in bfs.list_files(".odkn/attestations"):
+            if not rel.endswith(".sig.json"):
+                continue
+            try:
+                doc = json.loads(bfs.read_bytes(rel).decode("utf-8"))
+                entries = doc.get("attestations") or ([doc["attestation"]] if "attestation" in doc else [])
+                for entry in entries:
+                    env = entry.get("envelope") if isinstance(entry, dict) else None
+                    for sig in (env.get("signatures") if isinstance(env, dict) else []) or []:
+                        kid = str(sig.get("keyid") or "")
+                        if kid.startswith("ed25519:") and kid not in collected_keys:
+                            collected_keys.append(kid)
+            except Exception:
+                continue
+
+    effective_roles = list(roles) if roles else [ROLE_CONCEPT_SIGNER, ROLE_BUNDLE_MAINTAINER]
+    doc_out = {
+        "providers": {
+            "localpubkey": {
+                "enabled": True,
+                "entity_type": entity_type,
+                "roles": effective_roles,
+                "public_keys": collected_keys,
+            }
+        }
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(doc_out, sort_keys=False), encoding="utf-8")
+    os.chmod(target, 0o600)
+    click.echo(str(target))
 
 
 @main.group("mcp")
@@ -215,8 +454,23 @@ def mcp_group() -> None:
 @click.option("--bundle", "bundle_path", required=True, help="Path to bundle directory or .tar.gz/.zip")
 @click.option("--min-trust", default="discovery", help="Minimum trust profile (discovery|production|regulated)")
 @click.option("--trust-config", default="", help="Path to node trust_providers.yaml")
-def mcp_serve_cmd(bundle_path: str, min_trust: str, trust_config: str) -> None:
+@click.option("--state-dir", default="", help="Directory for monotonic anti-rollback snapshot state")
+@click.option("--no-default-trust-config", is_flag=True, help="Do not load ~/.config/odkn/trust_providers.yaml")
+def mcp_serve_cmd(
+    bundle_path: str,
+    min_trust: str,
+    trust_config: str,
+    state_dir: str,
+    no_default_trust_config: bool,
+) -> None:
     """Serve ODKN bundle over MCP stdio (100% offline)."""
-    cfg = load_node_trust_config(trust_config)
-    srv = MCPServer(bundle_path=bundle_path, min_trust=min_trust, node_config=cfg, err_writer=sys.stderr)
+    cfg = load_node_trust_config(trust_config, allow_default_paths=not no_default_trust_config)
+    srv = MCPServer(
+        bundle_path=bundle_path,
+        min_trust=min_trust,
+        node_config=cfg,
+        err_writer=sys.stderr,
+        state_dir=Path(state_dir) if state_dir else None,
+        allow_default_paths=not no_default_trust_config,
+    )
     srv.serve_stdio(sys.stdin, sys.stdout)

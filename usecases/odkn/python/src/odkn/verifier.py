@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import json
+import posixpath
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .attestation import VerifyOptions, verify_bundle_fs
+from .attestation import (
+    VerifyOptions,
+    format_rfc3339_utc,
+    load_node_trust_config,
+    sha256_hex,
+    verify_bundle_fs,
+)
 from .models import (
     ODKN_VERSION,
     SCHEMA_VERSION,
@@ -18,8 +26,10 @@ from .models import (
     VerificationReport,
     VerifyConceptResult,
 )
-from .okf import BundleFS, ConceptEntry, parse_document, resolve_bundle_path, walk_concepts
+from .okf import BundleFS, ConceptEntry, parse_document, resolve_bundle_path
 from .packager import open_bundle
+from .providers import ProviderRegistry, VerificationProvider
+from .schemas import load_def_validator
 from .tlp import (
     TLP_GREEN,
     extract_bundle_tlp_ceiling,
@@ -27,6 +37,21 @@ from .tlp import (
     is_restricted_tlp,
     parse_tlp,
     tlp_rank,
+)
+from .validator import scan_ipi
+
+DRIFT_MAX_BYTES = 256 << 10
+DRIFT_SUMMARY_MAX_CHARS = 512
+_DRIFT_DIST_ALLOWLIST = (
+    "target_ref",
+    "target_sha256",
+    "probe_sha256",
+    "status",
+    "http_status",
+    "etag",
+    "content_length",
+    "last_modified",
+    "range_probe",
 )
 
 
@@ -72,6 +97,54 @@ def passes_descriptor_min_trust(
     return False
 
 
+def _ingest_offline_drift(bundle: BundleFS, concept_id: str) -> tuple[str, dict[str, Any] | None]:
+    """Read and sanitize non-authoritative .odkn/drift/<concept_id>.json offline."""
+    drift_rel = f".odkn/drift/{concept_id}.json"
+    if not bundle.exists(drift_rel):
+        return "unknown", None
+    try:
+        raw = bundle.read_bytes(drift_rel)
+        if len(raw) > DRIFT_MAX_BYTES:
+            return "unknown", None
+        doc = json.loads(raw.decode("utf-8"))
+        if not isinstance(doc, dict):
+            return "unknown", None
+        validator = load_def_validator("odkn-drift", "conceptDrift")
+        if any(validator.iter_errors(doc)):
+            return "unknown", None
+        if doc.get("concept_id") != concept_id:
+            return "unknown", None
+
+        summary = doc.get("summary")
+        if isinstance(summary, str):
+            summary = summary[:DRIFT_SUMMARY_MAX_CHARS]
+            if scan_ipi(summary):
+                return "unknown", None
+
+        clean_dists: list[dict[str, Any]] = []
+        for dist in doc.get("distributions") or []:
+            if not isinstance(dist, dict):
+                continue
+            for scan_field in ("target_ref", "etag"):
+                val = dist.get(scan_field)
+                if isinstance(val, str) and scan_ipi(val):
+                    return "unknown", None
+            projected = {k: dist[k] for k in _DRIFT_DIST_ALLOWLIST if k in dist}
+            clean_dists.append(projected)
+
+        status = str(doc.get("status") or "unknown")
+        observed: dict[str, Any] = {
+            "status": status,
+            "checked_at": doc.get("checked_at"),
+            "distributions": clean_dists,
+        }
+        if isinstance(summary, str):
+            observed["summary"] = summary
+        return status, observed
+    except Exception:
+        return "unknown", None
+
+
 @dataclass
 class _CachedConcept:
     entry: ConceptEntry
@@ -98,10 +171,21 @@ class BundleVerifier:
         min_trust: str = "discovery",
         node_config: NodeTrustConfig | None = None,
         now: datetime | None = None,
+        *,
+        providers: ProviderRegistry | Mapping[str, VerificationProvider] | None = None,
+        state_dir: str | Path | None = None,
+        allow_default_paths: bool = True,
     ) -> None:
         self._source = bundle_path
         self.min_trust = min_trust or "discovery"
-        self.node_config = node_config or NodeTrustConfig()
+        self.allow_default_paths = allow_default_paths
+        self.node_config = (
+            node_config
+            if node_config is not None
+            else load_node_trust_config("", allow_default_paths=allow_default_paths)
+        )
+        self._providers = providers
+        self._state_dir = Path(state_dir) if state_dir is not None else None
         self._fixed_now = now
         self.bundle: BundleFS = bundle_path if isinstance(bundle_path, BundleFS) else open_bundle(bundle_path)
 
@@ -109,6 +193,8 @@ class BundleVerifier:
         self.bundle_restricted: bool = False
         self.bundle_findings: list[Finding] = []
         self.index_sig_invalid: bool = False
+        self.snapshot_invalid: bool = False
+        self.snapshot_valid_end: str | None = None
         self._cache: dict[str, _CachedConcept] = {}
         self.reload()
 
@@ -119,18 +205,30 @@ class BundleVerifier:
         now = self._fixed_now or datetime.now(UTC)
         vres = verify_bundle_fs(
             self.bundle,
-            VerifyOptions(node_config=self.node_config, min_trust=self.min_trust, now=now),
+            VerifyOptions(
+                node_config=self.node_config,
+                min_trust=self.min_trust,
+                now=now,
+                providers=self._providers,
+                state_dir=self._state_dir,
+            ),
         )
         self.bundle_findings = list(vres.bundle_findings)
         self.index_sig_invalid = any(
             bf.subcode == "INDEX_SIG_INVALID" and bf.severity == SEVERITY_ERROR
             for bf in self.bundle_findings
         )
+        self.snapshot_invalid = vres.snapshot_invalid
+        self.snapshot_valid_end = (
+            format_rfc3339_utc(vres.snapshot_valid_end) if vres.snapshot_valid_end is not None else None
+        )
 
+        # Single-read: consume index.md bytes already verified in memory.
         ceiling = ""
-        if self.bundle.exists("index.md"):
+        idx_raw = vres.file_bytes.get("index.md")
+        if idx_raw is not None:
             try:
-                idx_doc = parse_document(self.bundle.read_bytes("index.md"))
+                idx_doc = parse_document(idx_raw)
                 raw_c, present = extract_bundle_tlp_ceiling(idx_doc.frontmatter)
                 if present:
                     canon, _, ok = parse_tlp(raw_c)
@@ -142,10 +240,15 @@ class BundleVerifier:
         self.bundle_restricted = is_restricted_tlp(ceiling)
 
         next_cache: dict[str, _CachedConcept] = {}
-        for c in walk_concepts(self.bundle):
+        for cid in sorted(vres.concepts.keys()):
+            c = vres.concepts[cid]
             rep = vres.reports.get(c.concept_id)
             if rep is None:
                 continue
+
+            drift_status, observed = _ingest_offline_drift(self.bundle, c.concept_id)
+            rep.drift_status = drift_status
+            rep.observed_attestation = observed
 
             valid_tlps, _ = extract_tlp_tags(c.doc.frontmatter)
             eff_tlp = max(valid_tlps, key=tlp_rank) if valid_tlps else ceiling
@@ -157,18 +260,18 @@ class BundleVerifier:
             policy_corrupted = False
 
             acc_rel = f".odkn/access/{c.concept_id}.access.json"
-            if self.bundle.exists(acc_rel):
+            if acc_rel in vres.file_bytes:
                 try:
-                    parsed_acc = json.loads(self.bundle.read_bytes(acc_rel).decode("utf-8"))
+                    parsed_acc = json.loads(vres.file_bytes[acc_rel].decode("utf-8"))
                     if isinstance(parsed_acc, dict):
                         access_desc = parsed_acc
                 except Exception:
                     degraded["access"] = "ODKN-E010"
 
             pol_rel = f".odkn/policy/{c.concept_id}.policy.json"
-            if self.bundle.exists(pol_rel):
+            if pol_rel in vres.file_bytes:
                 try:
-                    parsed_pol = json.loads(self.bundle.read_bytes(pol_rel).decode("utf-8"))
+                    parsed_pol = json.loads(vres.file_bytes[pol_rel].decode("utf-8"))
                     if isinstance(parsed_pol, dict):
                         gov_hint = parsed_pol
                     else:
@@ -184,7 +287,6 @@ class BundleVerifier:
             else:
                 allow_llm = tlp_rank(eff_tlp) < tlp_rank(TLP_GREEN)
 
-            # Collect verified hashes and resolved local paths from the single-read pass.
             v_hashes: dict[str, str] = {}
             resolved_paths: dict[str, str] = {}
             if c.rel_path in vres.file_hashes:
@@ -228,9 +330,17 @@ class BundleVerifier:
 
         self._cache = next_cache
 
-    def can_serve_concept(self, concept_id: str) -> tuple[bool, str]:
+    def _bundle_fail_closed_reason(self) -> str:
         if self.index_sig_invalid:
-            return False, "bundle rejected fail-closed: INDEX_SIG_INVALID"
+            return "bundle rejected fail-closed: INDEX_SIG_INVALID"
+        if self.snapshot_invalid:
+            return "bundle rejected fail-closed: SNAPSHOT_INVALID"
+        return ""
+
+    def can_serve_concept(self, concept_id: str) -> tuple[bool, str]:
+        bundle_err = self._bundle_fail_closed_reason()
+        if bundle_err:
+            return False, bundle_err
         item = self._cache.get(concept_id)
         if item is None:
             return False, f"concept {concept_id!r} not found"
@@ -251,9 +361,30 @@ class BundleVerifier:
         item = self._cache[concept_id]
         return item.report, item.entry.doc.body, item
 
+    def read_verified_asset(self, concept_id: str, rel_path: str, max_bytes: int = 10 << 20) -> bytes:
+        """Read a bundle-relative local asset only after concept verification and in-memory SHA-256 check."""
+        plan = self.verify_concept(concept_id)
+        if not plan.ok:
+            raise PermissionError(plan.error or f"concept {concept_id!r} is not verified")
+
+        clean = posixpath.normpath(rel_path.lstrip("/"))
+        if clean not in plan.verified_hashes:
+            raise KeyError(f"asset {clean!r} is not in verified_hashes for concept {concept_id!r}")
+
+        data = self.bundle.read_bytes(clean)
+        if len(data) > max_bytes:
+            raise ValueError(f"asset {clean!r} exceeds max_bytes ({len(data)} > {max_bytes})")
+
+        expected_sha = plan.verified_hashes[clean].lower()
+        actual_sha = sha256_hex(data).lower()
+        if actual_sha != expected_sha:
+            raise ValueError(f"asset {clean!r} sha256 mismatch (TOCTOU detected)")
+        return data
+
     def verify_concept(self, concept_id: str) -> VerifyConceptResult:
         """Build a fail-closed Verified Execution Plan for concept_id."""
-        if self.index_sig_invalid:
+        bundle_err = self._bundle_fail_closed_reason()
+        if bundle_err:
             return VerifyConceptResult(
                 concept_id=concept_id,
                 ok=False,
@@ -261,7 +392,8 @@ class BundleVerifier:
                 restricted=True,
                 allow_external_llm_context=False,
                 bundle_findings=list(self.bundle_findings),
-                error="bundle rejected fail-closed: INDEX_SIG_INVALID",
+                snapshot_valid_end=self.snapshot_valid_end,
+                error=bundle_err,
             )
 
         item = self._cache.get(concept_id)
@@ -273,6 +405,7 @@ class BundleVerifier:
                 restricted=self.bundle_restricted,
                 allow_external_llm_context=not self.bundle_restricted,
                 bundle_findings=list(self.bundle_findings),
+                snapshot_valid_end=self.snapshot_valid_end,
                 error=f"concept {concept_id!r} not found",
             )
 
@@ -328,6 +461,7 @@ class BundleVerifier:
             governance_hint=pol_out,
             degraded_layers=dict(item.degraded_layers),
             bundle_findings=list(self.bundle_findings),
+            snapshot_valid_end=self.snapshot_valid_end,
             error=err_msg,
         )
 

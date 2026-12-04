@@ -1,18 +1,28 @@
 """Open Data Knowledge Network (ODKN v0.3) native Python SDK."""
 
 from .attestation import (
+    BundleVerifyResult,
     VerifyOptions,
     generate_manifest,
     load_node_trust_config,
     sign_artifact_ed25519,
+    sign_bundle_layers,
     sign_concept_ed25519,
     sign_index_ed25519,
+    sign_snapshot_ed25519,
     verify_bundle_fs,
 )
+from .client import ODKNClient
 from .mcp_server import UNIFORM_MCP_ERROR_MESSAGE, MCPServer
 from .models import (
     ODKN_VERSION,
+    ROLE_BUNDLE_MAINTAINER,
+    ROLE_CLI_EXECUTOR_SIGNER,
+    ROLE_CONCEPT_SIGNER,
+    ROLE_GOVERNANCE_SIGNER,
+    ROLE_OPS_SIGNER,
     SCHEMA_VERSION,
+    AttributionResult,
     Finding,
     NodeProviderOverride,
     NodeTrustConfig,
@@ -29,6 +39,13 @@ from .okf import (
     walk_concepts,
 )
 from .packager import open_bundle, pack_bundle_tar_gz
+from .providers import (
+    LocalPubKeyProvider,
+    ProviderEvidence,
+    ProviderRegistry,
+    VerificationContext,
+    VerificationProvider,
+)
 from .tlp import (
     TLP_AMBER,
     TLP_AMBER_STRICT,
@@ -46,6 +63,11 @@ from .verifier import BundleVerifier
 
 __all__ = [
     "ODKN_VERSION",
+    "ROLE_BUNDLE_MAINTAINER",
+    "ROLE_CLI_EXECUTOR_SIGNER",
+    "ROLE_CONCEPT_SIGNER",
+    "ROLE_GOVERNANCE_SIGNER",
+    "ROLE_OPS_SIGNER",
     "SCHEMA_VERSION",
     "TLP_AMBER",
     "TLP_AMBER_STRICT",
@@ -53,15 +75,23 @@ __all__ = [
     "TLP_GREEN",
     "TLP_RED",
     "UNIFORM_MCP_ERROR_MESSAGE",
+    "AttributionResult",
     "BundleFS",
     "BundleVerifier",
+    "BundleVerifyResult",
     "ConceptEntry",
     "Finding",
+    "LocalPubKeyProvider",
     "MCPServer",
     "NodeProviderOverride",
     "NodeTrustConfig",
+    "ODKNClient",
     "OKFDocument",
+    "ProviderEvidence",
+    "ProviderRegistry",
     "ValidationOptions",
+    "VerificationContext",
+    "VerificationProvider",
     "VerificationReport",
     "VerifyConceptResult",
     "VerifyOptions",
@@ -76,8 +106,10 @@ __all__ = [
     "parse_tlp",
     "resolve_bundle_path",
     "sign_artifact_ed25519",
+    "sign_bundle_layers",
     "sign_concept_ed25519",
     "sign_index_ed25519",
+    "sign_snapshot_ed25519",
     "sort_findings",
     "tlp_rank",
     "validate_bundle_dir",

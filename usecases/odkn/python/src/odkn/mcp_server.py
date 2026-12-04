@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
 from .models import ODKN_VERSION, NodeTrustConfig
 from .okf import BundleFS
+from .providers import ProviderRegistry, VerificationProvider
 from .verifier import BundleVerifier
 
 UNIFORM_MCP_ERROR_MESSAGE = "resource unavailable or unauthorized"
@@ -25,15 +27,24 @@ class MCPServer:
         node_config: NodeTrustConfig | None = None,
         now: datetime | None = None,
         err_writer: TextIO | None = None,
+        *,
+        providers: ProviderRegistry | Mapping[str, VerificationProvider] | None = None,
+        state_dir: str | Path | None = None,
+        allow_default_paths: bool = True,
     ) -> None:
         self.verifier = BundleVerifier(
             bundle_path=bundle_path,
             min_trust=min_trust,
             node_config=node_config,
             now=now,
+            providers=providers,
+            state_dir=state_dir,
+            allow_default_paths=allow_default_paths,
         )
         if self.verifier.index_sig_invalid:
             raise ValueError("bundle rejected fail-closed: INDEX_SIG_INVALID")
+        if self.verifier.snapshot_invalid:
+            raise ValueError("bundle rejected fail-closed: SNAPSHOT_INVALID")
         self.err_writer = err_writer
 
     def _is_uniform_error_mode(self) -> bool:
@@ -53,17 +64,17 @@ class MCPServer:
         resp: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
 
         if method == "initialize":
+            odkn_caps: dict[str, Any] = {
+                "bundle_tlp_ceiling": self.verifier.bundle_tlp_ceiling,
+                "restricted": self.verifier.bundle_restricted,
+                "snapshot_valid_end": self.verifier.snapshot_valid_end,
+            }
             resp["result"] = {
                 "protocolVersion": "2024-11-05",
                 "serverInfo": {"name": "odkn-mcp", "version": ODKN_VERSION},
                 "capabilities": {
                     "tools": {},
-                    "experimental": {
-                        "odkn": {
-                            "bundle_tlp_ceiling": self.verifier.bundle_tlp_ceiling,
-                            "restricted": self.verifier.bundle_restricted,
-                        }
-                    },
+                    "experimental": {"odkn": odkn_caps},
                 },
             }
             return resp
