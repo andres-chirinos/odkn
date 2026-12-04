@@ -6,3 +6,4 @@ Collection of agent skills for consuming and authoring Open Knowledge Format (OK
 ## Subdirectories & Boundaries
 - `okf-consume`: [./okf-consume/README.md](./okf-consume/README.md) - Read-only Q&A skill and frontmatter scanner (`scan.py`) reporting trust tiers, status, freshness, and attested computation results.
 - `okf-generate`: [./okf-generate/README.md](./okf-generate/README.md) - Bundle authoring, migration, and conformance validation skill (`validate.py`) enforcing provenance and OKF v0.3 rules.
+- `odkn-consume`: [./odkn-consume/SKILL.md](./odkn-consume/SKILL.md) - Read-only skill guide for consuming ODKN v0.3 bundles over OKF v0.3 (trust signals, `--min-trust` profiles, governance hints, and TLP 2.0 isolation).

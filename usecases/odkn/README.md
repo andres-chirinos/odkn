@@ -381,3 +381,12 @@ La implementación de referencia `odkn` vive como paquete Python limpio e indepe
 17. **MCP, A2A v1.0 & Agent Skills (AAIF):** <https://modelcontextprotocol.io/specification/> · <https://a2a-protocol.org/> · <https://agentskills.io/>
 18. **IETF BCP 14 (RFC 2119 + RFC 8174) & RFC 2360:** <https://www.rfc-editor.org/info/rfc2119/> · <https://www.rfc-editor.org/info/rfc8174/> · <https://www.rfc-editor.org/info/rfc2360/>
 19. **FIRST Traffic Light Protocol (TLP) 2.0:** <https://www.first.org/tlp/>
+
+---
+
+## Subdirectories & Boundaries
+
+- `python`: [./python/README.md](./python/README.md) - Native Python 3.11+ ODKN v0.3 package (`odkn`), Draft 2020-12 validator, offline Ed25519 DSSE verifier, packager, MCP stdio server, and Click CLI.
+- `schema`: Draft 2020-12 JSON Schemas for ODKN v0.3 frontmatter, attestations, access descriptors, governance hints, manifests, origins, drift, policy locks, provider CIDs, and verification results (non-code schema assets).
+- `conformance`: Offline conformance fixture suite (`suite.json` and `cases/`) exercising valid and negative ODKN v0.3 scenarios (non-code fixture assets).
+- `samples`: Worked `lapaz_movilidad` ODKN v0.3 sample bundle over OKF v0.3 (non-code bundle assets).

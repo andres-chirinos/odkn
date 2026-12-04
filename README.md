@@ -284,24 +284,27 @@ to `~/.gemini/config/skills/` for the Antigravity app and IDE.
 ## Subdirectories & System Boundaries
 
 - `bundles`: [./bundles/README.md](./bundles/README.md) - Shipped OKF bundles, including `acme_retail` and its deterministic BigQuery receipt attester (`sql_equality.py`).
-- `skills`: [./skills/README.md](./skills/README.md) - Agent skills (`okf-consume`, `okf-generate`) pairing `SKILL.md` rules with standalone Python CLI tools (`scan.py`, `validate.py`).
+- `skills`: [./skills/README.md](./skills/README.md) - Agent skills (`okf-consume`, `okf-generate`, `odkn-consume`) pairing `SKILL.md` rules with standalone Python CLI tools (`scan.py`, `validate.py`).
 - `src`: [./src/README.md](./src/README.md) - `reference_agent` Python package implementing bundle primitives, BigQuery and web sources, ADK tools, two-pass enrichment orchestration, and HTML graph visualization.
-- `usecases/odkn`: [./usecases/odkn/README.md](./usecases/odkn/README.md) - ODKN v0.1 profile specification and `lapaz_movilidad` sample bundle layered on OKF v0.3.
+- `usecases`: [./usecases/README.md](./usecases/README.md) - Domain profiles layered on OKF v0.3, including the ODKN v0.3 normative specification, JSON schemas, conformance fixtures, `lapaz_movilidad` sample bundle, and native Python `odkn` SDK/CLI/MCP server (`./usecases/odkn/python/src/odkn/README.md`).
 
 ## Global Invariants
 
-- Every concept `.md` file requires YAML mapping frontmatter with a non-empty string `type`, and duplicate YAML keys are rejected (`document.py:REQUIRED_FRONTMATTER_KEYS`, `validate.py:_Loader`, `scan.py:read_frontmatter`).
-- Timestamps use RFC 3339 `YYYY-MM-DD` or offset-aware date-time strings and are preserved without PyYAML implicit `datetime` conversion (`document.py:_Loader`, `document.py:parse_timestamp`, `validate.py:_Loader`, `scan.py:_Loader`).
+- Every concept `.md` file requires YAML mapping frontmatter with a non-empty string `type`, and duplicate YAML keys are rejected (`document.py:REQUIRED_FRONTMATTER_KEYS`, `validate.py:_Loader`, `scan.py:read_frontmatter`, `okf.py:_StrictYAML12Loader`).
+- Timestamps use RFC 3339 `YYYY-MM-DD` or offset-aware date-time strings and are preserved without PyYAML implicit `datetime` conversion (`document.py:_Loader`, `document.py:parse_timestamp`, `validate.py:_Loader`, `scan.py:_Loader`, `okf.py:_StrictYAML12Loader`).
 - Trust tiers (`unverified`, `machine-confirmed`, `human-reviewed`) are derived exclusively from `verified` events whose `at` is at or after `generated.at` (`document.py:trust_tier`, `scan.py:describe`).
-- Bundle path resolution, link traversal, and visualization rewriting enforce strict bundle-root containment and exclude `index.md` / `log.md` from concept sets (`validate.py:Checker.inside`, `scan.py:Bundle.inside`, `generator.py:_walk_concepts`, `viz.js:resolveTarget`).
+- Bundle path resolution, link traversal, and visualization rewriting enforce strict bundle-root containment and exclude `index.md` / `log.md` from concept sets (`validate.py:Checker.inside`, `scan.py:Bundle.inside`, `generator.py:_walk_concepts`, `viz.js:resolveTarget`, `okf.py:BundleFS._safe_path`, `okf.py:walk_concepts`).
 - Deterministic attestation compares canonicalized SQL and first-cell result values without network or LLM calls, refusing display when `verdict["ok"]` is `False` (`sql_equality.py:attest`).
+- ODKN v0.3 verification enforces role-scoped offline Ed25519 DSSE signatures, FIRST TLP 2.0 ceiling/tag rules (forbidding `TLP:RED` in Git), non-authoritative governance hints (`authoritative: false`), and fail-closed / uniform-error MCP serving (`attestation.py:verify_bundle_fs`, `validator.py:_validate_tlp_and_visibility`, `verifier.py:BundleVerifier`, `mcp_server.py:MCPServer`).
 
 ## Global Side Effects
 
 - Reads and writes `.md` concepts, `index.md` files, and standalone `viz.html` outputs under target bundle directories (`bundle_tools.py`, `index.py:regenerate_indexes`, `generator.py:generate_visualization`, `validate.py`, `scan.py`).
 - Performs outbound BigQuery API queries (`bigquery.py`), Gemini model requests (`synthesizer.py`, `runner.py`), and bounded HTTP HTML fetches (`fetcher.py`, `web_tools.py`).
-- Mutates module-level `ToolContext` and `WebState` globals during agent runs (`context.py:set_context`, `context.py:set_web_state`) and writes CLI output/diagnostics to `stdout` and `stderr` (`cli.py:main`, `validate.py:main`, `scan.py:main`).
+- Mutates module-level `ToolContext` and `WebState` globals during agent runs (`context.py:set_context`, `context.py:set_web_state`) and writes CLI/MCP output and diagnostics to `stdout` and `stderr` (`cli.py:main`, `validate.py:main`, `scan.py:main`, `mcp_server.py:MCPServer.serve_stdio`).
+- ODKN tooling writes `.sig.json` DSSE envelopes under `.odkn/attestations/`, packages `.tar.gz` bundles with `.odkn/manifest.json`, and reads local node trust config (`~/.config/odkn/trust_providers.yaml`) strictly offline (`attestation.py`, `packager.py`).
 
 ## System Verification
 
-- Run: `pytest`
+- Run (root `reference_agent` & skills suite): `pytest`
+- Run (ODKN Python suite, from `usecases/odkn/python`): `pytest`
