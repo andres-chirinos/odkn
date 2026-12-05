@@ -101,23 +101,25 @@ Todo bundle ODKN DEBE incluir un archivo raíz `.gitattributes` forzando finales
 
 1. **Cero duplicación de tipos físicos:** Nunca copiar tablas de tipos (`string`, `integer`, `date`) o restricciones regex desde `datapackage.yaml` o `odcs.yaml` hacia Markdown.
 2. **Cobertura selectiva y presupuesto de archivo:** Crear conceptos `Variable` únicamente para columnas con semántica de dominio, catálogos controlados o sensibilidad longitudinal. Como `open_bundle()` (`packager.py`) impone un techo de **50 MiB y 2,000 archivos** (y cada concepto firmado ocupa 2 archivos: `.md` + `.sig.json`), los datasets anchos con cientos de columnas DEBEN documentar variables selectivamente o dividirse en bundles hermanos.
-3. **Puntero determinístico a columna mediante `resource:`:** Cada `Variable` apunta al campo exacto del contrato de Plano 0 usando el campo nativo `resource:` de OKF con fragmento:
-   * Frictionless Data Package: `resource: /datasets/datapackage.yaml#<resource_name>/<field_name>`
-   * ODCS / OpenAPI: `resource: /datasets/odcs.yaml#/schema/<table_name>/properties/<column_name>`
-4. **Relaciones semánticas sin warnings:**
-   * Citar el contrato (`/datasets/datapackage.yaml`) y el documento normativo/cuestionario en `sources[]` (siempre con `/` inicial para rutas entre directorios en OKF v0.3) y notas al pie `[^id]`.
-   * Enlazar a la `Classification` controlada vía `x-odkn.relations` con `predicate: dct:conformsTo` (cero warnings `ODKN-W004`).
-   * Enlazar variables equivalentes o similares en otras olas o vocabularios externos vía `skos:exactMatch`, `skos:closeMatch`, `skos:relatedMatch`, `skos:broadMatch`, `skos:narrowMatch`.
+3. **Puntero determinístico a columna mediante `resource:`:** Cada `Variable` vive preferentemente dentro del propio dataset (`nodes/<dataset>/variables/<campo>.md`) y apunta al campo exacto del contrato de Plano 0 usando el campo nativo `resource:` de OKF con fragmento:
+   * Frictionless Data Package: `resource: /nodes/<dataset>/datapackage.yaml#<resource_name>/<field_name>`
+   * ODCS / OpenAPI: `resource: /nodes/<dataset>/odcs.yaml#/schema/<table_name>/properties/<column_name>`
+4. **Fidelidad y relaciones semánticas por dataset (sin warnings):**
+   * Citar el contrato (`/nodes/<dataset>/datapackage.yaml`) y el documento normativo/cuestionario en `sources[]` (siempre con `/` inicial para rutas entre directorios en OKF v0.3) y notas al pie `[^id]`.
+   * Enlazar cada variable local hacia el nivel exacto de su `Classification` compartida (un `.md` por nivel jerárquico, p. ej. `/classifications/ine_dpa/departamentos.md`, `provincias.md`, `municipios.md`) usando predicados según la fidelidad real de la columna:
+     * **Código oficial limpio:** `dct:conformsTo` + `skos:exactMatch` (habilita cruces en modo `strict`).
+     * **Texto categórico sin código oficial:** `skos:closeMatch` + nota de normalización (bloqueado en `strict` salvo `Crosswalk` verificado).
+     * **Código oficial sucio o histórico:** `skos:closeMatch` + referencia a un `Crosswalk` correctivo local y una `Rule` que documente el error.
    * Para preguntas de encuestas (alineación **DDI-Lifecycle**), incluir tres subsecciones opcionales dentro de `type: Variable`: `## Question Wording` (cita literal + `[^id]`), `## Universe / Filter` (población objetivo) y `## Rationale / Caveats`.
 
 ---
 
 ## 4. Contratos Tabulares para `Classification` y `Crosswalk` (Alineados con W3C XKOS)
 
-Las listas de códigos y tablas de correspondencia DEBEN almacenarse en activos CSV o Parquet — nunca incrustados en YAML ni Markdown. En el frontmatter:
-* `x-odkn.metadata[]` apunta a `datapackage.yaml` con `standard: datapackage/2.0`.
-* `x-odkn.contracts[]` apunta al Table Schema independiente (`*.schema.json`) con `standard: tableschema/2.0` (o `odcs/3.2`). Colocar `datapackage/2.0` en `contracts[]` dispara `ODKN-W003`.
-* `x-odkn.distributions[]` apunta al archivo `.csv` o `.parquet` con su `sha256` calculado.
+Las listas de códigos y tablas de correspondencia DEBEN almacenarse en activos CSV o Parquet — nunca incrustados en YAML ni Markdown. Se soportan dos formas válidas de declarar el contrato tabular sin fricción:
+* **Contrato único embebido (recomendado para Frictionless):** `datapackage.yaml` con `resources[].schema.fields[]` embebido en `x-odkn.contracts[]` con `standard: tableschema/datapackage` (cero warnings `ODKN-W003`).
+* **Esquema separado (opcional cuando varios paquetes reutilizan el mismo esquema):** `datapackage.yaml` en `x-odkn.metadata[]` (`standard: datapackage/2.0`) y `*.schema.json` en `x-odkn.contracts[]` (`standard: tableschema/2.0` o `odcs/3.2`).
+* En ambos casos, `x-odkn.distributions[]` apunta al archivo `.csv` o `.parquet` con su `sha256` calculado.
 
 ### Esquema mínimo de `Classification` (`*.schema.json`)
 * `code` (`string`, obligatorio): código canónico (ej. `25210`).

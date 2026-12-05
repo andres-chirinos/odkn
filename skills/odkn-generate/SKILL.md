@@ -16,14 +16,14 @@ This skill extends [`skills/okf-generate/SKILL.md`](../okf-generate/SKILL.md) wi
 - Declare `x-odkn.type_map: { Classification: data, Crosswalk: data }` and `dct:`, `dcat:`, `skos:` prefixes in root `index.md`.
 - Place concepts in `datasets/`, `classifications/`, `crosswalks/`, `variables/`, `computations/` (`type: Attested Computation`), and `rules/` (`type: Rule`).
 
-## 3. Contract-First DRY Authoring for `Variable` Concepts
-- Read physical column names, primitive types, and constraints automatically from Plane 0 contracts (`datapackage.yaml`, `*.schema.json`, `odcs.yaml`). Never duplicate raw column-type tables in Markdown.
-- Create `Variable` concepts selectively (only for columns with domain semantics, controlled categories, or longitudinal sensitivity) to stay well below `open_bundle()`'s 50 MiB / 2,000-file archive cap.
-- Bind each `Variable` deterministically to its contract column via OKF `resource:` (e.g., `/datasets/datapackage.yaml#<resource_name>/<field_name>`), link its code list via `dct:conformsTo`, and include optional `## Question Wording`, `## Universe / Filter`, and `## Rationale / Caveats` sections for survey items.
+## 3. Contract-First DRY Authoring for Per-Dataset `Variable` Concepts
+- Read physical column names, primitive types, and constraints automatically from Plane 0 contracts (`datapackage.yaml` with embedded `schema.fields[]`, standalone `*.schema.json`, or `odcs.yaml`). Never duplicate raw column-type tables in Markdown or inject proprietary keys into external standards.
+- Create per-dataset `Variable` concepts (`nodes/<dataset>/variables/<field>.md`) selectively (only for columns with shared domain semantics, controlled categories, or longitudinal caveats) and shard wide datasets (e.g., 150+ column censuses) into sibling bundles to stay well below `open_bundle()`'s 50 MiB / 2,000-file archive cap.
+- Bind each local `Variable` deterministically to its contract column via OKF `resource:` (e.g., `/nodes/<dataset>/datapackage.yaml#<resource_name>/<field_name>`) and link upward to its canonical per-level `Classification` `.md` based on real fidelity: `dct:conformsTo` + `skos:exactMatch` (clean official code), `skos:closeMatch` (categorical text without code), or `skos:closeMatch` + local corrective `Crosswalk` & `Rule` (dirty/legacy codes).
 
 ## 4. Tabular `Classification` and Standalone `Crosswalk` Assets
 - Store code lists and longitudinal mappings in CSV/Parquet assets—never inline them in Markdown or YAML frontmatter.
-- Put `datapackage.yaml` under `x-odkn.metadata[]` (`standard: datapackage/2.0`) and the standalone Table Schema under `x-odkn.contracts[]` (`standard: tableschema/2.0` or `odcs/3.2`) with computed `sha256` hashes.
+- Either declare `datapackage.yaml` with embedded `schema.fields[]` directly in `x-odkn.contracts[]` (`standard: tableschema/datapackage`), or split `datapackage.yaml` into `x-odkn.metadata[]` (`standard: datapackage/2.0`) and standalone `*.schema.json` into `x-odkn.contracts[]` (`standard: tableschema/2.0` or `odcs/3.2`), always with computed `sha256` hashes.
 - Author cross-wave `Crosswalk`s as standalone concepts (`source_code`, `target_code`, `[valid_from, valid_to)`, `cardinality` in `1:1|1:N|N:1|M:N|1:0|0:1`, `weight` summing to `1.0 ± 1e-6`, `rule_ref` restricted to `/rules/<id>.md`) so verified source concepts are never mutated.
 
 ## 5. Incremental Linking, Validation & Human Sign-Off
