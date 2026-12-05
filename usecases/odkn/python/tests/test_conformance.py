@@ -68,12 +68,13 @@ def test_lapaz_sample_bundle_valid() -> None:
 def test_presupuesto_longitudinal_sample_bundle_valid() -> None:
     sample_dir = ODKN_ROOT / "samples" / "presupuesto_longitudinal"
     assert sample_dir.is_dir()
-    findings = validate_bundle_dir(sample_dir)
+    findings = validate_bundle_dir(sample_dir, ValidationOptions(check_crosswalk=True))
     assert findings == []
 
     verifier = BundleVerifier(sample_dir, min_trust="discovery", allow_default_paths=False)
     assert verifier.bundle_findings == []
     results = verifier.verify_all()
+    assert len(results) == 6
     assert all(r.ok for r in results)
     concept_ids = {r.concept_id for r in results}
     expected = {
@@ -84,7 +85,7 @@ def test_presupuesto_longitudinal_sample_bundle_valid() -> None:
         "computations/harmonizar_partidas",
         "rules/resolucion_split_25200",
     }
-    assert expected.issubset(concept_ids)
+    assert concept_ids == expected
 
 
 def test_methodology_okf_frontmatter() -> None:
