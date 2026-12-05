@@ -62,11 +62,15 @@ class ODKNClient:
         *,
         verify: bool = False,
         require_signed: bool = False,
+        check_crosswalk: bool = False,
         now: datetime | None = None,
     ) -> list[Finding]:
         """Validate a bundle structurally and optionally run offline cryptographic verification."""
         bfs = bundle_path if isinstance(bundle_path, BundleFS) else open_bundle(bundle_path)
-        findings = validate_bundle_fs(bfs, ValidationOptions(min_trust=self.min_trust))
+        findings = validate_bundle_fs(
+            bfs,
+            ValidationOptions(min_trust=self.min_trust, check_crosswalk=check_crosswalk),
+        )
         if verify or require_signed:
             vres = verify_bundle_fs(
                 bfs,

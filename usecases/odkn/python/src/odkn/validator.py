@@ -21,7 +21,15 @@ from .models import (
     Finding,
     sort_findings,
 )
-from .okf import BundleFS, ConceptEntry, parse_document, parse_timestamp, resolve_bundle_path, walk_concepts
+from .okf import (
+    BundleFS,
+    ConceptEntry,
+    parse_document,
+    parse_timestamp,
+    resolve_bundle_path,
+    walk_concepts,
+    walk_navigation_files,
+)
 from .schemas import load_default_validator
 from .tlp import (
     TLP_AMBER,
@@ -82,6 +90,7 @@ class ValidationOptions:
     policy_schema_path: str = ""
     manifest_schema_path: str = ""
     min_trust: str = "discovery"
+    check_crosswalk: bool = False
 
 
 def validate_bundle_dir(bundle_root: str | Path, opts: ValidationOptions | None = None) -> list[Finding]:
@@ -138,6 +147,27 @@ def validate_bundle_fs(bundle: BundleFS, opts: ValidationOptions | None = None) 
     findings.extend(_validate_access_and_governance(
         bundle, concepts, concept_tlp_by_id, access_schema, policy_schema, manifest_schema,
     ))
+
+    # Dedicated IPI pass over all **/index.md and **/log.md navigation files (OKF §8/§9).
+    for nav_rel in walk_navigation_files(bundle):
+        nav_text = bundle.read_bytes(nav_rel).decode("utf-8", errors="replace")
+        ipi_msg = scan_ipi(nav_text)
+        if ipi_msg:
+            findings.append(
+                Finding(
+                    code="ODKN-W006",
+                    subcode="IPI_DETECTED",
+                    severity=SEVERITY_WARNING,
+                    path=nav_rel,
+                    message=ipi_msg,
+                )
+            )
+
+    if opts.check_crosswalk:
+        from .crosswalk import validate_crosswalks_and_variables
+
+        findings.extend(validate_crosswalks_and_variables(bundle))
+
     return sort_findings(findings)
 
 

@@ -40,6 +40,8 @@ from .models import (
 from .okf import (
     BundleFS,
     ConceptEntry,
+    is_concept_frontmatter,
+    is_reserved_nav_path,
     parse_document,
     parse_timestamp,
     resolve_bundle_path,
@@ -1026,7 +1028,7 @@ def verify_bundle_fs(bundle: BundleFS, opts: VerifyOptions | None = None) -> Bun
         parts = rel.split("/")
         if any(part.startswith(".") for part in parts):
             continue
-        if rel in ("index.md", "log.md", "README.md"):
+        if is_reserved_nav_path(rel):
             continue
 
         raw_md = _read_control_plane(bundle, rel, res)
@@ -1035,6 +1037,8 @@ def verify_bundle_fs(bundle: BundleFS, opts: VerifyOptions | None = None) -> Bun
         try:
             doc = parse_document(raw_md)
         except Exception:
+            continue
+        if not is_concept_frontmatter(doc.frontmatter):
             continue
         cid = rel[:-3]
         c = ConceptEntry(concept_id=cid, rel_path=rel, raw=raw_md, doc=doc)

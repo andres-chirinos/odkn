@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -221,8 +222,31 @@ class BundleFS:
         return [f for f in files if f == norm_prefix or f.startswith(norm_prefix + "/")]
 
 
-def walk_concepts(bundle: BundleFS) -> list[ConceptEntry]:
-    """Discover all OKF concept .md files excluding root index.md, log.md, and dotfiles."""
+def is_reserved_nav_path(rel: str, *, allow_typed_subdir_index: bool = False) -> bool:
+    """Return True if bundle-relative path is a reserved OKF navigation file (SPEC §3.1/§11.2)."""
+    clean = posixpath.normpath(rel.lstrip("/"))
+    if clean in ("index.md", "log.md", "README.md"):
+        return True
+    base = posixpath.basename(clean)
+    if base == "log.md":
+        return True
+    if base == "index.md":
+        return not allow_typed_subdir_index
+    return False
+
+
+def is_concept_frontmatter(frontmatter: Mapping[str, Any]) -> bool:
+    """Return True if frontmatter declares a non-empty OKF concept `type` (SPEC §3.2)."""
+    typ = frontmatter.get("type")
+    return isinstance(typ, str) and bool(typ.strip())
+
+
+def walk_concepts(
+    bundle: BundleFS,
+    *,
+    allow_typed_subdir_index: bool = False,
+) -> list[ConceptEntry]:
+    """Discover OKF concept .md files, excluding reserved nav files (SPEC §3.1/§11.2) and dotfiles."""
     entries: list[ConceptEntry] = []
     for rel in bundle.list_files():
         if not rel.endswith(".md"):
@@ -230,11 +254,27 @@ def walk_concepts(bundle: BundleFS) -> list[ConceptEntry]:
         parts = rel.split("/")
         if any(part.startswith(".") for part in parts):
             continue
-        if rel in ("index.md", "log.md", "README.md"):
+        if is_reserved_nav_path(rel, allow_typed_subdir_index=allow_typed_subdir_index):
             continue
         raw = bundle.read_bytes(rel)
         doc = parse_document(raw)
+        if not is_concept_frontmatter(doc.frontmatter):
+            continue
         concept_id = rel[:-3]
         entries.append(ConceptEntry(concept_id=concept_id, rel_path=rel, raw=raw, doc=doc))
     entries.sort(key=lambda e: e.concept_id)
     return entries
+
+
+def walk_navigation_files(bundle: BundleFS) -> list[str]:
+    """Return sorted bundle-relative paths of all **/index.md and **/log.md files excluding dotdirs."""
+    nav_files: list[str] = []
+    for rel in bundle.list_files():
+        parts = rel.split("/")
+        if any(part.startswith(".") for part in parts):
+            continue
+        base = parts[-1]
+        if base in ("index.md", "log.md"):
+            nav_files.append(rel)
+    nav_files.sort()
+    return nav_files
