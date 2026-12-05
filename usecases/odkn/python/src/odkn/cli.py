@@ -29,6 +29,8 @@ from .attestation import (
     sign_snapshot_ed25519,
     verify_bundle_fs,
 )
+from .contracts import ContractParseError, sync_schema_indexes
+from .crosswalk import validate_crosswalks_and_variables
 from .mcp_server import MCPServer
 from .models import (
     ATTESTATION_ROLE_CURATOR,
@@ -37,9 +39,15 @@ from .models import (
     ROLE_BUNDLE_MAINTAINER,
     ROLE_CONCEPT_SIGNER,
     SEVERITY_ERROR,
+    SEVERITY_WARNING,
     sort_findings,
 )
 from .packager import open_bundle, pack_bundle_tar_gz
+from .profiler import (
+    DEFAULT_PROFILE_MAX_BYTES,
+    DEFAULT_PROFILE_MAX_ROWS,
+    profile_bundle_dir,
+)
 from .validator import ValidationOptions, validate_bundle_fs
 from .verifier import BundleVerifier
 
@@ -97,6 +105,8 @@ def main() -> None:
 @click.option("--state-dir", default="", help="Directory for monotonic anti-rollback snapshot state")
 @click.option("--no-default-trust-config", is_flag=True, help="Do not load ~/.config/odkn/trust_providers.yaml")
 @click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 evaluation timestamp")
+@click.option("--strict", "strict_mode", is_flag=True, help="Exit 1 on any error or warning")
+@click.option("--check-crosswalk", is_flag=True, help="Also validate Crosswalk CSVs and Variable bindings")
 @click.option("--json", "as_json", is_flag=True, help="Output findings as JSON")
 def validate_cmd(
     bundle_path: str,
@@ -111,6 +121,8 @@ def validate_cmd(
     state_dir: str,
     no_default_trust_config: bool,
     now_str: str,
+    strict_mode: bool,
+    check_crosswalk: bool,
     as_json: bool,
 ) -> None:
     """Validate an OKF/ODKN bundle offline."""
@@ -128,6 +140,7 @@ def validate_cmd(
             policy_schema_path=policy_schema,
             manifest_schema_path=manifest_schema,
             min_trust=min_trust,
+            check_crosswalk=check_crosswalk,
         ),
     )
 
@@ -163,7 +176,9 @@ def validate_cmd(
         for f in findings:
             click.echo(f"[{f.severity}] {f.code} ({f.path}): {f.message}")
 
-    if any(f.severity == SEVERITY_ERROR for f in findings):
+    if any(f.severity == SEVERITY_ERROR for f in findings) or (
+        strict_mode and any(f.severity == SEVERITY_WARNING for f in findings)
+    ):
         sys.exit(1)
 
 
@@ -474,3 +489,110 @@ def mcp_serve_cmd(
         allow_default_paths=not no_default_trust_config,
     )
     srv.serve_stdio(sys.stdin, sys.stdout)
+
+
+@main.command("check-crosswalk")
+@click.argument("bundle_path")
+@click.option("--strict", "strict_mode", is_flag=True, help="Exit 1 on any error or warning")
+@click.option("--json", "as_json", is_flag=True, help="Output findings as JSON")
+def check_crosswalk_cmd(bundle_path: str, strict_mode: bool, as_json: bool) -> None:
+    """Validate Crosswalk CSV invariants and Variable contract bindings offline."""
+    try:
+        bfs = open_bundle(bundle_path)
+    except Exception as exc:
+        click.echo(f"error: {exc}", err=True)
+        sys.exit(2)
+
+    findings = validate_crosswalks_and_variables(bfs)
+    if as_json:
+        click.echo(json.dumps([f.to_dict() for f in findings], indent=2))
+    else:
+        for f in findings:
+            click.echo(f"[{f.severity}] {f.code} ({f.path}): {f.message}")
+
+    if any(f.severity == SEVERITY_ERROR for f in findings) or (
+        strict_mode and any(f.severity == SEVERITY_WARNING for f in findings)
+    ):
+        sys.exit(1)
+
+
+@main.command("schema-index")
+@click.argument("bundle_path")
+@click.option("--check", "check_only", is_flag=True, help="Exit 1 if any variables/index.md is missing or stale")
+@click.option("--stdout", "stdout_only", is_flag=True, help="Print rendered Markdown to stdout without writing")
+@click.option("--json", "as_json", is_flag=True, help="Output sync summary as JSON")
+def schema_index_cmd(bundle_path: str, check_only: bool, stdout_only: bool, as_json: bool) -> None:
+    """Generate, check, or preview standard-agnostic Markdown schema tables in variables/index.md."""
+    if not Path(bundle_path).is_dir():
+        click.echo("error: schema-index requires a mutable bundle directory (archives are immutable)", err=True)
+        sys.exit(2)
+
+    try:
+        res = sync_schema_indexes(bundle_path, check=check_only, stdout_only=stdout_only)
+    except (ContractParseError, ValueError) as exc:
+        click.echo(f"error: {exc}", err=True)
+        sys.exit(1)
+
+    if as_json:
+        click.echo(json.dumps(res, indent=2))
+    elif stdout_only:
+        targets = res["targets"]
+        multi = len(targets) > 1
+        for idx, t in enumerate(targets):
+            if idx > 0:
+                click.echo("")
+            if multi:
+                click.echo(f"### {t['path']}\n")
+            click.echo(t["markdown"], nl=False)
+    else:
+        for t in res["targets"]:
+            click.echo(f"{t['status']}: {t['path']}")
+
+    if check_only and res["stale"]:
+        sys.exit(1)
+
+
+@main.command("profile")
+@click.argument("bundle_path")
+@click.option("--concept", "concept_id", default="", help="Profile only a single concept_id")
+@click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 timestamp")
+@click.option("--max-rows", default=DEFAULT_PROFILE_MAX_ROWS, type=int, help="Maximum CSV rows to stream")
+@click.option("--max-bytes", default=DEFAULT_PROFILE_MAX_BYTES, type=int, help="Maximum bytes to stream")
+@click.option("--strict", "strict_mode", is_flag=True, help="Fail if any local distribution is unsupported")
+@click.option("--json", "as_json", is_flag=True, help="Output profile summary as JSON")
+def profile_cmd(
+    bundle_path: str,
+    concept_id: str,
+    now_str: str,
+    max_rows: int,
+    max_bytes: int,
+    strict_mode: bool,
+    as_json: bool,
+) -> None:
+    """Profile local distributions offline and write .odkn/drift/<concept_id>.json + _run.json."""
+    if not Path(bundle_path).is_dir():
+        click.echo("error: profile requires a mutable bundle directory (archives are immutable)", err=True)
+        sys.exit(2)
+
+    eval_now = _parse_rfc3339(now_str, "--now")
+    try:
+        res = profile_bundle_dir(
+            bundle_path,
+            concept_id=concept_id or None,
+            now=eval_now,
+            max_rows=max_rows,
+            max_bytes=max_bytes,
+            strict=strict_mode,
+        )
+    except (KeyError, ValueError, ContractParseError) as exc:
+        click.echo(f"error: {exc}", err=True)
+        sys.exit(1)
+
+    if as_json:
+        click.echo(json.dumps(res, indent=2))
+    else:
+        hb = res["run_heartbeat"]
+        click.echo(
+            f"profiled {len(res['profiled'])} concept(s), "
+            f"skipped {len(res['skipped'])}, git_main_sha={hb['git_main_sha']}"
+        )

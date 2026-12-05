@@ -10,13 +10,27 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
+from .attestation import sha256_hex
+from .contracts import (
+    ContractField,
+    ContractParseError,
+    VariableBinding,
+    default_contract_registry,
+    extract_concept_contract_fields,
+    extract_variable_relations,
+    render_schema_markdown,
+    resolve_variable_binding_for_contract,
+)
 from .models import ODKN_VERSION, NodeTrustConfig
 from .okf import BundleFS
 from .providers import ProviderRegistry, VerificationProvider
+from .tlp import tlp_rank
 from .verifier import BundleVerifier
 
 UNIFORM_MCP_ERROR_MESSAGE = "resource unavailable or unauthorized"
 MCP_CONCEPT_PROFILES_MAX_BYTES = 32 << 10
+MCP_SCHEMA_MARKDOWN_MAX_BYTES = 32 << 10
+MCP_SCHEMA_MARKDOWN_MAX_FIELDS = 500
 
 
 def _truncate_report_profiles(report_dict: dict[str, Any], max_bytes: int = MCP_CONCEPT_PROFILES_MAX_BYTES) -> dict[str, Any]:
@@ -71,6 +85,24 @@ class MCPServer:
         if self.verifier.snapshot_invalid:
             raise ValueError("bundle rejected fail-closed: SNAPSHOT_INVALID")
         self.err_writer = err_writer
+        self._contract_registry = default_contract_registry()
+        self._contract_field_cache: dict[tuple[str, str], list[ContractField]] = {}
+
+    def _cap_schema_markdown_rows(self, markdown: str, max_bytes: int = MCP_SCHEMA_MARKDOWN_MAX_BYTES) -> tuple[str, bool]:
+        """Truncate rendered Markdown strictly on complete GFM table-row boundaries."""
+        encoded = markdown.encode("utf-8")
+        if len(encoded) <= max_bytes:
+            return markdown, False
+        lines = markdown.splitlines(keepends=True)
+        kept: list[str] = []
+        used = 0
+        for ln in lines:
+            ln_bytes = len(ln.encode("utf-8"))
+            if used + ln_bytes > max_bytes:
+                break
+            kept.append(ln)
+            used += ln_bytes
+        return "".join(kept), True
 
     def _is_uniform_error_mode(self) -> bool:
         return (self.verifier.min_trust not in ("", "discovery")) or self.verifier.bundle_restricted
@@ -116,6 +148,7 @@ class MCPServer:
                     {"name": "get_trust_report", "description": "Get offline cryptographic trust report"},
                     {"name": "get_access_descriptor", "description": "Get verified Layer 2 access descriptor"},
                     {"name": "get_governance_hint", "description": "Get verified Layer 3 governance hint (non-authoritative)"},
+                    {"name": "get_schema_markdown", "description": "Get sanitized Markdown schema table synthesized from local data contracts"},
                 ]
             }
             return resp
@@ -172,6 +205,95 @@ class MCPServer:
                         "concept_report": plan.concept_report.to_dict() if plan.concept_report else None,
                         "policy_report": plan.policy_report.to_dict() if plan.policy_report else None,
                     }
+                return resp
+
+            if name == "get_schema_markdown":
+                try:
+                    _rep, _body, item = self.verifier.get_concept_body(cid)
+                except PermissionError as exc:
+                    resp["error"] = {"code": -32000, "message": self._format_error(name, cid, str(exc))}
+                    return resp
+
+                require_verified = self.verifier.min_trust not in ("", "discovery")
+
+                def _asset_reader(rel_path: str) -> bytes:
+                    if require_verified or rel_path in item.verified_hashes:
+                        return self.verifier.read_verified_asset(cid, rel_path)
+                    return self.verifier.bundle.read_bytes(rel_path)
+
+                try:
+                    # Extract contract fields with memoization keyed by (contract_rel, sha256)
+                    raw_fields, _diags = extract_concept_contract_fields(
+                        self.verifier.bundle,
+                        item.entry,
+                        self._contract_registry,
+                        asset_reader=_asset_reader,
+                    )
+                    # Memoize by (contract_path, sha256) for warm repeat calls
+                    by_contract: dict[str, list[ContractField]] = {}
+                    for f in raw_fields:
+                        by_contract.setdefault(f.contract_path, []).append(f)
+                    for cpath, cfields in by_contract.items():
+                        c_sha = item.verified_hashes.get(cpath) or sha256_hex(_asset_reader(cpath))
+                        self._contract_field_cache[(cpath, c_sha)] = cfields
+
+                    contract_paths = set(by_contract.keys())
+                    local_vars: dict[tuple[str, str], VariableBinding] = {}
+                    included_tlps = [item.effective_tlp]
+                    included_restricted = [item.restricted]
+                    included_allow_ext = [item.allow_external_llm]
+
+                    if contract_paths:
+                        for vcid, vitem in sorted(self.verifier._cache.items()):
+                            if str(vitem.entry.doc.frontmatter.get("type") or "").strip().lower() != "variable":
+                                continue
+                            ok_var, _ = self.verifier.can_serve_concept(vcid)
+                            if not ok_var:
+                                continue
+                            v_contract_rel, matched = resolve_variable_binding_for_contract(
+                                self.verifier.bundle,
+                                vitem.entry,
+                                self._contract_registry,
+                                asset_reader=_asset_reader if require_verified else None,
+                            )
+                            if matched is not None and v_contract_rel in contract_paths:
+                                local_vars[(matched.resource, matched.field)] = VariableBinding(
+                                    rel_path=vitem.entry.rel_path,
+                                    relations=extract_variable_relations(vitem.entry.doc.frontmatter),
+                                )
+                                included_tlps.append(vitem.effective_tlp)
+                                included_restricted.append(vitem.restricted)
+                                included_allow_ext.append(vitem.allow_external_llm)
+
+                    truncated = False
+                    fields_to_render = raw_fields
+                    if len(fields_to_render) > MCP_SCHEMA_MARKDOWN_MAX_FIELDS:
+                        fields_to_render = fields_to_render[:MCP_SCHEMA_MARKDOWN_MAX_FIELDS]
+                        truncated = True
+
+                    md = render_schema_markdown(
+                        fields_to_render,
+                        local_vars,
+                        link_base_dir=None,
+                        derived_notice=True,
+                    )
+                    md, byte_truncated = self._cap_schema_markdown_rows(md)
+                    truncated = truncated or byte_truncated
+                except (PermissionError, KeyError, ValueError, ContractParseError) as exc:
+                    resp["error"] = {"code": -32000, "message": self._format_error(name, cid, str(exc))}
+                    return resp
+
+                high_tlp = max(included_tlps, key=tlp_rank)
+                resp["result"] = {
+                    "concept_id": cid,
+                    "markdown": md,
+                    "derived": True,
+                    "signed": False,
+                    "truncated": truncated,
+                    "tlp": high_tlp,
+                    "restricted": any(included_restricted),
+                    "allow_external_llm_context": all(included_allow_ext),
+                }
                 return resp
 
             resp["error"] = {"code": -32601, "message": "unknown tool"}

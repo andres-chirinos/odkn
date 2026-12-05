@@ -13,6 +13,17 @@ from .attestation import (
     verify_bundle_fs,
 )
 from .client import ODKNClient
+from .contracts import (
+    ContractAdapterRegistry,
+    ContractField,
+    ContractParseError,
+    ContractSchemaAdapter,
+    VariableBinding,
+    default_contract_registry,
+    render_schema_markdown,
+    sync_schema_indexes,
+)
+from .crosswalk import validate_crosswalks_and_variables
 from .mcp_server import UNIFORM_MCP_ERROR_MESSAGE, MCPServer
 from .models import (
     ODKN_VERSION,
@@ -39,6 +50,13 @@ from .okf import (
     walk_concepts,
 )
 from .packager import open_bundle, pack_bundle_tar_gz
+from .profiler import (
+    DistributionProfiler,
+    ProfileResult,
+    ProfilerRegistry,
+    default_profiler_registry,
+    profile_bundle_dir,
+)
 from .providers import (
     LocalPubKeyProvider,
     ProviderEvidence,
@@ -80,6 +98,11 @@ __all__ = [
     "BundleVerifier",
     "BundleVerifyResult",
     "ConceptEntry",
+    "ContractAdapterRegistry",
+    "ContractField",
+    "ContractParseError",
+    "ContractSchemaAdapter",
+    "DistributionProfiler",
     "Finding",
     "LocalPubKeyProvider",
     "MCPServer",
@@ -87,14 +110,19 @@ __all__ = [
     "NodeTrustConfig",
     "ODKNClient",
     "OKFDocument",
+    "ProfileResult",
+    "ProfilerRegistry",
     "ProviderEvidence",
     "ProviderRegistry",
     "ValidationOptions",
+    "VariableBinding",
     "VerificationContext",
     "VerificationProvider",
     "VerificationReport",
     "VerifyConceptResult",
     "VerifyOptions",
+    "default_contract_registry",
+    "default_profiler_registry",
     "extract_bundle_tlp_ceiling",
     "extract_tlp_tags",
     "generate_manifest",
@@ -104,6 +132,8 @@ __all__ = [
     "pack_bundle_tar_gz",
     "parse_document",
     "parse_tlp",
+    "profile_bundle_dir",
+    "render_schema_markdown",
     "resolve_bundle_path",
     "sign_artifact_ed25519",
     "sign_bundle_layers",
@@ -111,9 +141,11 @@ __all__ = [
     "sign_index_ed25519",
     "sign_snapshot_ed25519",
     "sort_findings",
+    "sync_schema_indexes",
     "tlp_rank",
     "validate_bundle_dir",
     "validate_bundle_fs",
+    "validate_crosswalks_and_variables",
     "verify_bundle_fs",
     "walk_concepts",
 ]
