@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,8 +18,18 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
+_PYTHON_PROJECT_ROOT = str(Path(__file__).resolve().parents[1])
+if _PYTHON_PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PYTHON_PROJECT_ROOT)
+
 if importlib.util.find_spec("hypothesis") is not None:
     from hypothesis import HealthCheck, settings
+    from hypothesis.configuration import StorageDirectory
+
+    def _disable_hypothesis_disk_storage(_self: StorageDirectory) -> None:
+        raise OSError("Hypothesis disk storage disabled; running strictly in memory.")
+
+    StorageDirectory.create_if_missing = _disable_hypothesis_disk_storage  # type: ignore[method-assign]
 
     settings.register_profile(
         "ci",

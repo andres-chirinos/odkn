@@ -1264,6 +1264,16 @@ def validate_bundle_workflow(
                 findings.append(Finding(code="ODKN-E001", severity=SEVERITY_ERROR, path="index.md", message=str(exc)))
             else:
                 idx_fm = idx_doc.frontmatter
+                for amb_msg in idx_doc.ambiguous_yaml11_keys:
+                    findings.append(
+                        Finding(
+                            code="ODKN-W007",
+                            subcode="YAML_11_AMBIGUOUS_SCALAR",
+                            severity=SEVERITY_WARNING,
+                            path="index.md",
+                            message=amb_msg,
+                        )
+                    )
                 if isinstance(idx_fm.get("license"), str):
                     bundle_license = idx_fm["license"]
                 if idx_fm.get("x-odkn") is not None:

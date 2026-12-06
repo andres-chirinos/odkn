@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ..domain.memory_bundle import OverlayBundle
 from ..domain.models import (
     ATTESTATION_ROLE_CURATOR,
     ATTESTATION_ROLE_CUSTODIAN,
@@ -266,12 +267,24 @@ def sign_bundle_layers_workflow(
         return role_signers[str(role)]
 
     written: dict[str, str] = {}
+    staged_bytes: dict[str, bytes] = {}
+
+    class _StagingWriter:
+        def write_text_atomic(self, rel_path: str, content: str, *, mode: int = 0o644) -> None:
+            writer.write_text_atomic(rel_path, content, mode=mode)
+            staged_bytes[rel_path.lstrip("/")] = content.encode("utf-8")
+
+        def write_bytes_atomic(self, rel_path: str, data: bytes, *, mode: int = 0o644) -> None:
+            writer.write_bytes_atomic(rel_path, data, mode=mode)
+            staged_bytes[rel_path.lstrip("/")] = bytes(data)
+
+    staging_writer = _StagingWriter()
     concepts = walk_concepts_workflow(bundle, parse_document_fn=parse_document_fn)
     for c in concepts:
         c_signer = _get_signer(str(ROLE_CONCEPT_SIGNER))
         written[f"concept:{c.concept_id}"] = sign_concept_workflow(
             bundle,
-            writer,
+            staging_writer,
             c.rel_path,
             c_signer,
             parse_document_fn=parse_document_fn,
@@ -294,7 +307,7 @@ def sign_bundle_layers_workflow(
             a_signer = _get_signer(req_role)
             written[f"access:{c.concept_id}"] = sign_artifact_workflow(
                 bundle,
-                writer,
+                staging_writer,
                 c.concept_id,
                 "access",
                 a_signer,
@@ -309,7 +322,7 @@ def sign_bundle_layers_workflow(
             p_signer = _get_signer(str(ROLE_GOVERNANCE_SIGNER))
             written[f"policy:{c.concept_id}"] = sign_artifact_workflow(
                 bundle,
-                writer,
+                staging_writer,
                 c.concept_id,
                 "policy",
                 p_signer,
@@ -322,15 +335,16 @@ def sign_bundle_layers_workflow(
     if bundle.exists("index.md"):
         m_signer = _get_signer(str(ROLE_BUNDLE_MAINTAINER))
         written["index"] = sign_index_workflow(
-            bundle, writer, m_signer, now=now, expires_at=expires_at, generation=generation
+            bundle, staging_writer, m_signer, now=now, expires_at=expires_at, generation=generation
         )
         if extract_bundle_id_workflow(
             bundle.read_bytes("index.md", max_bytes=CONTROL_PLANE_MAX_BYTES),
             parse_document_fn=parse_document_fn,
         ):
+            snap_view = OverlayBundle(staged_bytes, bundle)
             written["snapshot"] = sign_snapshot_workflow(
-                bundle,
-                writer,
+                snap_view,
+                staging_writer,
                 m_signer,
                 parse_document_fn=parse_document_fn,
                 expires_at=expires_at,

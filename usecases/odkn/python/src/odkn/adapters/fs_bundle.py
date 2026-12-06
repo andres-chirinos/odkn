@@ -152,11 +152,10 @@ class BundleFS:
         if self._mem_bundle is not None:
             return self._mem_bundle.exists(rel_path)
         try:
-            fd, _st, _clean = self._open_regular_fd(rel_path)
-        except FileNotFoundError:
+            target = self._safe_path(rel_path)
+            return target.is_file() and not target.is_symlink()
+        except (FileNotFoundError, OSError):
             return False
-        os.close(fd)
-        return True
 
     def list_files(self, prefix: str = "") -> list[str]:
         if self._mem_bundle is not None:

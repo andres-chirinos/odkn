@@ -266,7 +266,24 @@ def test_memory_bundle_and_overlay_bundle_contracts() -> None:
     assert overlay.read_bytes("index.md") == b"verified-index"
     assert overlay.read_bytes("assets/big.csv") == b"0123456789"
     assert overlay.exists("oversize.md")
+    assert not overlay.exists("../escape")
+    assert overlay.list_files(".") == ["assets/big.csv", "index.md", "oversize.md"]
+    assert overlay.list_files("assets") == ["assets/big.csv"]
+    assert overlay.sha256_file("index.md") == Sha256Digest.from_bytes(b"verified-index").value
+    assert overlay.sha256_file("assets/big.csv") == mem.sha256_file("assets/big.csv")
+    assert overlay.read_verified_blob("index.md")[0] == b"verified-index"
+    assert overlay.read_verified_blob("assets/big.csv")[0] == b"0123456789"
+    with overlay.open_bounded_stream("index.md", max_bytes=4) as obs1:
+        assert obs1.truncated is True and obs1.stream.read() == b"veri"
+    with overlay.open_bounded_stream("index.md", max_bytes=50) as obs2:
+        assert obs2.truncated is False and obs2.stream.read() == b"verified-index"
+    with overlay.open_bounded_stream("assets/big.csv", max_bytes=4) as obs3:
+        assert obs3.truncated is True and obs3.stream.read() == b"0123"
     assert "oversize.md" in overlay.rejected_paths
+    with pytest.raises(BundleSizeLimitError, match="max_bytes"):
+        overlay.read_bytes("index.md", max_bytes=3)
+    with pytest.raises(BundleSizeLimitError, match="max_bytes"):
+        overlay.read_verified_blob("index.md", max_bytes=3)
     with pytest.raises(BundleSizeLimitError, match="max_bytes"):
         overlay.read_bytes("oversize.md")
     with pytest.raises(BundleSizeLimitError, match="max_bytes"):
@@ -375,3 +392,29 @@ def test_scanners_tlp_okf_schema_drift_and_crosswalk_domain_helpers() -> None:
         creg.register(object())  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         preg.register(object())  # type: ignore[arg-type]
+
+    # Additional domain edge branches (drift_rules, schema_markdown, tlp, ports, okf_rules)
+    assert is_valid_wgs84_bbox([1, 2]) is False
+    assert is_valid_wgs84_bbox([True, 0, 0, 0]) is False
+    with pytest.raises(ValueError, match="still exceeds"):
+        _shed_observed_profile({"profiled_at": "2026-12-03T12:00:00Z", "big": "x" * 200}, max_bytes=30)
+
+    assert extract_variable_relations({"x-odkn": "bad"}) == ()
+    assert extract_variable_relations({"x-odkn": {"relations": "bad"}}) == ()
+    assert (
+        extract_variable_relations(
+            {"x-odkn": {"relations": ["bad", {"predicate": "other:pred"}, {"predicate": "skos:exactMatch", "ref": ""}]}}
+        )
+        == ()
+    )
+    assert split_variable_resource_ref("variables/v.md", None) == ("", "")
+    assert split_variable_resource_ref("variables/v.md", "https://ex.org/c.json#col") == ("", "")
+    assert split_variable_resource_ref("variables/v.md", "#onlyfrag") == ("", "")
+    with pytest.raises(ValueError, match="IPI post-condition"):
+        render_schema_markdown([ContractField("c.json", "res", "col\u200bname", "string", True)])
+    assert update_variables_index_markdown("", "## Schema Index\n") == "## Schema Index\n"
+
+    assert extract_tlp_tags({"tags": 123}) == ([], [])
+    assert extract_bundle_tlp_ceiling(None) == ("", False)
+    assert extract_bundle_tlp_ceiling({"x-odkn": {}}) == ("", False)
+    assert extract_xodkn_local_paths("datasets/x.md", {"superseded_by": "../escape/../..", "x-odkn": "bad"}, include_superseded_by=True) == []

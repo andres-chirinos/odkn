@@ -78,20 +78,23 @@ def _read_verified_control_plane(
     bundle: ReadableBundlePort,
     rel_path: str,
     res: BundleVerifyResult,
+    *,
+    emit_bundle_finding: bool = True,
 ) -> tuple[bytes, str] | None:
     try:
         raw, sha = bundle.read_verified_blob(rel_path, max_bytes=CONTROL_PLANE_MAX_BYTES)
     except BundleSizeLimitError:
         res.oversize_paths.add(rel_path)
-        res.bundle_findings.append(
-            Finding(
-                code="ODKN-E007",
-                subcode="CONTROL_PLANE_TOO_LARGE",
-                severity=SEVERITY_ERROR,
-                path=rel_path,
-                message=f"control-plane file exceeds {CONTROL_PLANE_MAX_BYTES} bytes",
+        if emit_bundle_finding:
+            res.bundle_findings.append(
+                Finding(
+                    code="ODKN-E007",
+                    subcode="CONTROL_PLANE_TOO_LARGE",
+                    severity=SEVERITY_ERROR,
+                    path=rel_path,
+                    message=f"control-plane file exceeds {CONTROL_PLANE_MAX_BYTES} bytes",
+                )
             )
-        )
         return None
     res.file_bytes[rel_path] = raw
     res.file_hashes[rel_path] = sha
@@ -610,7 +613,7 @@ def verify_bundle_workflow(
 
         sig_rel = f".odkn/attestations/concepts/{c.concept_id}.sig.json"
         if bundle.exists(sig_rel):
-            sig_blob = _read_verified_control_plane(bundle, sig_rel, res)
+            sig_blob = _read_verified_control_plane(bundle, sig_rel, res, emit_bundle_finding=False)
             if sig_blob is None:
                 rep.diagnostics.append(
                     Finding(
@@ -765,7 +768,7 @@ def verify_bundle_workflow(
             if not bundle.exists(art_rel):
                 continue
             lrep = VerificationReport(concept_id=c.concept_id)
-            art_blob = _read_verified_control_plane(bundle, art_rel, res)
+            art_blob = _read_verified_control_plane(bundle, art_rel, res, emit_bundle_finding=False)
             if art_blob is None:
                 lrep.diagnostics.append(
                     Finding(
@@ -808,7 +811,7 @@ def verify_bundle_workflow(
 
             layer_sig_rel = f".odkn/attestations/{layer}/{c.concept_id}.{layer}.sig.json"
             if bundle.exists(layer_sig_rel) and not access_malformed:
-                lsig_blob = _read_verified_control_plane(bundle, layer_sig_rel, res)
+                lsig_blob = _read_verified_control_plane(bundle, layer_sig_rel, res, emit_bundle_finding=False)
                 if lsig_blob is None:
                     lrep.diagnostics.append(
                         Finding(

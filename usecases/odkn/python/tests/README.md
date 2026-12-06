@@ -26,4 +26,4 @@ Five-partition mechanically enforced test architecture verifying pure domain inv
 
 - **Air-gapped / minimal runtime:** `cd usecases/odkn/python && PYTHONPATH=src pytest -v`
 - **Full CI property + overall branch coverage (`>= 90%`):** `cd usecases/odkn/python && ODKN_REQUIRE_HYPOTHESIS=1 HYPOTHESIS_PROFILE=ci PYTHONPATH=src pytest --cov=odkn --cov-branch --cov-fail-under=90 -v`
-- **Core `domain/` + `application/` branch coverage (`>= 95%`):** `cd usecases/odkn/python && python3 -m coverage report --include="*odkn/domain/*,*odkn/application/*" --fail-under=95`
+- **Core `domain/` + `application/` branch coverage (`>= 95%`):** `cd usecases/odkn/python && python3 -m coverage report --include="**/odkn/domain/*,**/odkn/application/*" --fail-under=95`

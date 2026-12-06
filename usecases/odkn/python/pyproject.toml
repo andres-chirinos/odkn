@@ -31,7 +31,7 @@ packages = ["src/odkn"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
     "unit: fast white-box tests of domain and application layers with zero I/O",
@@ -48,6 +48,7 @@ branch = true
 omit = ["*/odkn/__main__.py"]
 
 [tool.coverage.report]
+fail_under = 90
 show_missing = true
 exclude_also = [
     "if TYPE_CHECKING:",

@@ -564,7 +564,11 @@ def test_hexagonal_layer_import_and_purity_boundaries() -> None:
             if top_pkg in ("fcntl", "msvcrt", "yaml", "jsonschema", "cryptography", "click", "subprocess"):
                 violations.append(f"{rel_label}:{lineno}: legacy shim must not import '{mod}'.")
 
-    # 7. Test-partition AST import boundaries
+    # 7. Test-partition AST import boundaries (and zero flat tests/test_*.py leftovers)
+    flat_legacy_tests = sorted(p.name for p in TESTS_ROOT.glob("test_*.py"))
+    if flat_legacy_tests:
+        violations.append(f"Legacy flat test files must be migrated into the 5 partitions: {flat_legacy_tests}")
+
     for part_name in ("unit", "property", "integration", "blackbox", "conformance"):
         part_dir = TESTS_ROOT / part_name
         if not part_dir.is_dir():

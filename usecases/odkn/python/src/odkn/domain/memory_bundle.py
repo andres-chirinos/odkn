@@ -24,13 +24,13 @@ def _clean_bundle_rel(rel_path: str) -> str:
 class MemoryBundle:
     """Immutable in-memory bundle mapping normalized POSIX relative paths to raw bytes."""
 
-    def __init__(self, mem_files: Mapping[str, bytes]) -> None:
+    def __init__(self, mem_files: Mapping[str, bytes], *, is_immutable: bool = True) -> None:
         self._mem: dict[str, bytes] = {}
         for k, v in mem_files.items():
             clean = posixpath.normpath(k.lstrip("/"))
             if clean not in ("", ".", "..") and not clean.startswith("../"):
                 self._mem[clean] = bytes(v)
-        self.is_immutable: bool = True
+        self.is_immutable: bool = is_immutable
 
     def exists(self, rel_path: str) -> bool:
         try:
