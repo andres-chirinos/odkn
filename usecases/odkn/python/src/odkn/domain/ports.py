@@ -134,7 +134,7 @@ class ContractSchemaAdapter(Protocol):
 
     def extract_fields(
         self,
-        contract_rel_path: str,
+        contract_path: str,
         parsed: Any,
         bundle: ReadableBundlePort,
         *,
