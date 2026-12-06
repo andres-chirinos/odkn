@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -11,26 +12,28 @@ _HEX_40_64_RE = re.compile(r"^[a-fA-F0-9]{40,64}$")
 
 
 def compute_bundle_tree_hash(bundle_root: Path) -> str:
-    """Compute deterministic 64-hex SHA-256 over regular non-symlink files excluding dotdirs."""
+    """Compute deterministic 64-hex SHA-256 over regular non-symlink files excluding dot-prefixed entries."""
     root_resolved = bundle_root.resolve()
     entries: list[tuple[str, str]] = []
-    for p in sorted(root_resolved.rglob("*")):
-        if p.is_symlink() or not p.is_file():
-            continue
-        try:
+    for dirpath, dirnames, filenames in os.walk(root_resolved, topdown=True, followlinks=False):
+        dirnames[:] = sorted(
+            d for d in dirnames if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d))
+        )
+        for fname in sorted(filenames):
+            if fname.startswith("."):
+                continue
+            p = Path(dirpath) / fname
+            if p.is_symlink() or not p.is_file():
+                continue
             rel = p.relative_to(root_resolved).as_posix()
-        except ValueError:
-            continue
-        if any(part.startswith(".") for part in rel.split("/")):
-            continue
-        h = hashlib.sha256()
-        with p.open("rb") as fh:
-            while True:
-                chunk = fh.read(65536)
-                if not chunk:
-                    break
-                h.update(chunk)
-        entries.append((rel, h.hexdigest()))
+            h = hashlib.sha256()
+            with p.open("rb") as fh:
+                while True:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+            entries.append((rel, h.hexdigest()))
 
     entries.sort(key=lambda pair: pair[0])
     tree_hasher = hashlib.sha256()

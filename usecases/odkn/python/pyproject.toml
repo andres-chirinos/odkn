@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "odkn"
-version = "0.3.0"
+version = "0.5.0"
 description = "Open Data Knowledge Network (ODKN v0.3) native Python SDK, validator, offline DSSE verifier, packager, and MCP server over OKF v0.3."
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
@@ -32,6 +32,7 @@ packages = ["src/odkn"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+norecursedirs = [".worktrees", ".venv", ".git", "build", "dist"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
     "unit: fast white-box tests of domain and application layers with zero I/O",
@@ -60,6 +61,7 @@ exclude_also = [
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+extend-exclude = [".worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP"]

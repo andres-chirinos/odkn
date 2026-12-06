@@ -705,6 +705,12 @@ def test_public_exports_and_legacy_shims_parity_progressive() -> None:
     if all_shimmed:
         assert current_all == EXPECTED_88_ALL, f"odkn.__all__ mismatch: diff={current_all ^ EXPECTED_88_ALL}"
 
+    import tomllib
+
+    pyproj = tomllib.loads((PYTHON_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproj["project"]["version"] == odkn_pkg.ODKN_VERSION
+    assert odkn_pkg.SCHEMA_VERSION == "0.3"
+
     for mod_name, expected_symbols in sorted(LEGACY_SHIM_MANIFEST.items()):
         mod = importlib.import_module(f"odkn.{mod_name}")
         is_shimmed = "# odkn-legacy-shim" in (SRC_ODKN / f"{mod_name}.py").read_text(encoding="utf-8")

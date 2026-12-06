@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, BinaryIO, Literal
 
-ODKN_VERSION = "0.3.0"
+ODKN_VERSION = "0.5.0"
 SCHEMA_VERSION = "0.3"
 DESCRIPTION_MAX_CHARS = 160
 

@@ -22,7 +22,19 @@ _PYTHON_PROJECT_ROOT = str(Path(__file__).resolve().parents[1])
 if _PYTHON_PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PYTHON_PROJECT_ROOT)
 
-if importlib.util.find_spec("hypothesis") is not None:
+_HAS_HYPOTHESIS = importlib.util.find_spec("hypothesis") is not None
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    _ = config
+    if os.environ.get("ODKN_REQUIRE_HYPOTHESIS") == "1" and not _HAS_HYPOTHESIS:
+        raise pytest.UsageError(
+            "ODKN_REQUIRE_HYPOTHESIS=1 is set, but 'hypothesis' is not installed. "
+            "Install dev extras (`pip install -e '.[dev]'`) to run property-based suites."
+        )
+
+
+if _HAS_HYPOTHESIS:
     from hypothesis import HealthCheck, settings
     from hypothesis.configuration import StorageDirectory
 
