@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import difflib
 import enum
 import inspect
 import json
@@ -115,9 +116,13 @@ def _clean_type_str(ann: Any) -> str:
 
 
 def _clean_default_str(name: str, val: Any) -> str:
-    if val is sys.stdin:
+    if (
+        val in (sys.stdin, sys.__stdin__)
+        or getattr(val, "name", None) == "<stdin>"
+        or type(val).__name__ == "DontReadFromInput"
+    ):
         return "sys.stdin"
-    if val is sys.stdout:
+    if val in (sys.stdout, sys.__stdout__) or getattr(val, "name", None) == "<stdout>":
         return "sys.stdout"
     if name == "mode" and isinstance(val, int) and not isinstance(val, bool):
         return oct(val)
@@ -165,6 +170,12 @@ def _md_escape(val: str) -> str:
 def _format_click_type(param_type: click.ParamType) -> str:
     if isinstance(param_type, click.Choice):
         return "choice(" + " \\| ".join(str(c) for c in param_type.choices) + ")"
+    if isinstance(param_type, click.types.IntParamType):
+        return "integer"
+    if isinstance(param_type, click.types.BoolParamType):
+        return "boolean"
+    if isinstance(param_type, click.types.StringParamType):
+        return "text"
     return param_type.name.lower()
 
 
@@ -217,7 +228,7 @@ def _render_cli_section() -> list[str]:
 
     for cmd_parts, cmd in leaf_commands:
         full_name = " ".join(cmd_parts)
-        ctx = click.Context(cmd, info_name=full_name)
+        ctx = click.Context(cmd, info_name=full_name, terminal_width=120, max_content_width=120)
         usage_first = ctx.get_usage().splitlines()[0].replace("Usage: ", "").strip()
         help_text = (cmd.help or "").strip()
 
@@ -255,7 +266,7 @@ def _render_cli_section() -> list[str]:
                     default_str = f"`{bool(opt.default)}`"
                 elif opt.multiple:
                     default_str = "`()`"
-                elif opt.default == "" or opt.default is None:
+                elif opt.default == "" or opt.default is None or str(opt.default).endswith("UNSET"):
                     default_str = "`\"\"`"
                 else:
                     default_str = f"`{opt.default!r}`"
@@ -772,8 +783,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         existing = target.read_text(encoding="utf-8")
         if existing != rendered:
+            diff_lines = list(
+                difflib.unified_diff(
+                    existing.splitlines(),
+                    rendered.splitlines(),
+                    fromfile=str(target),
+                    tofile="generated",
+                    lineterm="",
+                )
+            )
+            preview = "\n".join(diff_lines[:40])
             sys.stderr.write(
-                f"API reference out of sync: {target}. Run `PYTHONPATH=src python3 scripts/generate_reference.py`.\n"
+                f"API reference out of sync: {target}. Run `PYTHONPATH=src python3 scripts/generate_reference.py`.\n{preview}\n"
             )
             return 1
         return 0
