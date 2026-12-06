@@ -236,3 +236,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Coverage & Multi-Agent Git Worktrees
+.coverage
+.worktrees/

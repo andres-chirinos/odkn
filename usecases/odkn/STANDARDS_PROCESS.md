@@ -20,6 +20,7 @@ Las palabras clave `"MUST"`, `"MUST NOT"`, `"REQUIRED"`, `"SHALL"`, `"SHALL NOT"
 2. **Separación de ramas:**
    - La rama `okf-v0.3` rastrea el commit base de upstream OKF v0.3 más únicamente los parches de higiene en `src/reference_agent/` (excluyendo `usecases/odkn/`), para facilitar sincronización y PRs hacia upstream.
    - La rama `main` aloja la evolución normativa y la implementación de referencia de ODKN (`usecases/odkn/`, `docs/designs/`, `skills/odkn-consume/`).
+   - Las convenciones operativas de ramas cortas, Pull Requests `--no-ff`, tags `odkn-spec-v*` / `odkn-py-v*` y ejecución multi-agente con `git worktree` se detallan en [`docs/GIT_AND_AGENT_WORKFLOW.md`](../../docs/GIT_AND_AGENT_WORKFLOW.md).
 
 ---
 
