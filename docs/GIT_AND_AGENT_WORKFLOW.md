@@ -70,13 +70,30 @@ Because this monorepo houses both the language-independent ODKN specification an
 > [!IMPORTANT]
 > **Wire Schema Constant vs. Package Version:** `odkn.SCHEMA_VERSION` (`usecases/odkn/python/src/odkn/domain/models.py`) MUST remain `"0.3"` while targeting OKF v0.3 wire compatibility (`odkn-verify-result.schema.json` enforces `"const": "0.3"`). Only `usecases/odkn/python/pyproject.toml:version` and `odkn.ODKN_VERSION` advance with `odkn-py-vX.Y.Z` releases, and `@pytest.mark.arch` + `release-tags.yml` enforce exact equality.
 
-**Creating and pushing an annotated release tag on `main`:**
+**Preparing, auditing, and pushing a Python SDK release (`scripts/release.py`):**
 
 ```bash
+# 1. On a release/feature branch: bump pyproject.toml + ODKN_VERSION + API_REFERENCE.md
+cd usecases/odkn/python
+.venv/bin/python scripts/release.py prepare --version 0.5.0
+.venv/bin/python scripts/release.py verify-dist --no-isolation
+
+# 2. After PR merges into main: create & push annotated tag -> triggers GitHub Release (& PyPI)
 git checkout main && git pull --ff-only origin main
-git tag -a odkn-py-v0.5.0 -m "release(odkn-py): v0.5.0 hexagonal DDD SDK and 5-partition test suite"
-git push origin odkn-py-v0.5.0
+python3 usecases/odkn/python/scripts/release.py tag --target py --push
 ```
+
+### 3.1 PyPI & TestPyPI Trusted Publishing (Zero API Tokens)
+
+`.github/workflows/release-tags.yml` publishes `odkn` (`wheel` + `sdist` + **PEP 740 cryptographic attestations**) via GitHub OIDC Trusted Publishing (`pypa/gh-action-pypi-publish@release/v1`):
+
+1. Register a **Pending Trusted Publisher** at `https://pypi.org/manage/account/publishing/` (and optionally `https://test.pypi.org/manage/account/publishing/`):
+   - **PyPI Project Name:** `odkn`
+   - **Owner:** `andres-chirinos`
+   - **Repository:** `odkn`
+   - **Workflow Name:** `release-tags.yml`
+   - **Environment Name:** `pypi` *(or `testpypi` for TestPyPI)*
+2. Set repository variable `ENABLE_PYPI_PUBLISH=true` (`gh variable set ENABLE_PYPI_PUBLISH --body true`) so every pushed `odkn-py-vX.Y.Z` tag publishes automatically after GitHub Release creation — or publish any existing tag on demand via `gh workflow run release-tags.yml -f tag_name=odkn-py-v0.5.0 -f publish_target=pypi`.
 
 ---
 
