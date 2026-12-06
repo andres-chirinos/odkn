@@ -601,6 +601,7 @@ class BundleVerifier(BundleVerifierCore):
 
 __all__ = [
     "BundleVerifier",
+    "default_contract_registry",
     "ed25519_key_id",
     "ed25519_public_pem_to_kid",
     "extract_concept_contract_fields",
@@ -609,6 +610,7 @@ __all__ = [
     "iter_local_csv_distributions",
     "load_ed25519_private_key_pem",
     "load_node_trust_config",
+    "open_bundle",
     "pack_bundle_tar_gz",
     "profile_bundle_dir",
     "resolve_variable_binding_for_contract",

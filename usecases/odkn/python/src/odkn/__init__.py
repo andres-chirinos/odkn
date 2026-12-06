@@ -1,31 +1,34 @@
-"""Open Data Knowledge Network (ODKN v0.3) native Python SDK."""
+"""Open Data Knowledge Network (ODKN v0.3) Hexagonal + Tactical DDD Python SDK."""
 
-from .attestation import (
-    BundleVerifyResult,
-    VerifyOptions,
+from __future__ import annotations
+
+import logging as _logging
+
+from ._wiring import (
+    BundleVerifier,
     generate_manifest,
     load_node_trust_config,
+    pack_bundle_tar_gz,
+    profile_bundle_dir,
     sign_artifact_ed25519,
     sign_bundle_layers,
     sign_concept_ed25519,
     sign_index_ed25519,
     sign_snapshot_ed25519,
-    verify_bundle_fs,
-)
-from .client import ODKNClient
-from .contracts import (
-    ContractAdapterRegistry,
-    ContractField,
-    ContractParseError,
-    ContractSchemaAdapter,
-    VariableBinding,
-    default_contract_registry,
-    render_schema_markdown,
     sync_schema_indexes,
+    validate_bundle_dir,
+    validate_bundle_fs,
+    validate_crosswalks_and_variables,
+    verify_bundle_fs,
+    walk_concepts,
 )
-from .crosswalk import validate_crosswalks_and_variables
-from .mcp_server import UNIFORM_MCP_ERROR_MESSAGE, MCPServer
-from .models import (
+from .adapters.contract_adapters import default_contract_registry
+from .adapters.crypto_ed25519 import LocalPubKeyProvider
+from .adapters.csv_profiler import default_profiler_registry
+from .adapters.fs_bundle import BundleFS, open_bundle
+from .adapters.provider_registry import ProviderRegistry
+from .adapters.yaml_parser import parse_document
+from .domain.models import (
     ODKN_VERSION,
     ROLE_BUNDLE_MAINTAINER,
     ROLE_CLI_EXECUTOR_SIGNER,
@@ -33,38 +36,49 @@ from .models import (
     ROLE_GOVERNANCE_SIGNER,
     ROLE_OPS_SIGNER,
     SCHEMA_VERSION,
+    AccessKind,
+    AccessTierHint,
+    AttestationRole,
     AttributionResult,
+    BundleSizeLimitError,
+    BundleVerifyResult,
+    ConceptEntry,
+    ContractField,
+    ContractParseError,
+    CryptoTier,
+    DriftStatus,
+    EntityType,
     Finding,
+    MinTrustProfile,
     NodeProviderOverride,
     NodeTrustConfig,
+    OKFDocument,
+    ProfileResult,
+    ProviderEvidence,
+    Severity,
+    SignerRole,
+    TLPLevel,
+    TrustTier,
+    ValidationOptions,
+    VariableBinding,
     VerificationReport,
+    VerifiedConceptView,
     VerifyConceptResult,
+    WrapperProvenance,
     sort_findings,
 )
-from .okf import (
-    BundleFS,
-    ConceptEntry,
-    OKFDocument,
-    parse_document,
-    resolve_bundle_path,
-    walk_concepts,
-)
-from .packager import open_bundle, pack_bundle_tar_gz
-from .profiler import (
+from .domain.okf_rules import resolve_bundle_path
+from .domain.ports import (
+    ContractAdapterRegistry,
+    ContractSchemaAdapter,
     DistributionProfiler,
-    ProfileResult,
     ProfilerRegistry,
-    default_profiler_registry,
-    profile_bundle_dir,
-)
-from .providers import (
-    LocalPubKeyProvider,
-    ProviderEvidence,
-    ProviderRegistry,
     VerificationContext,
     VerificationProvider,
+    VerifyOptions,
 )
-from .tlp import (
+from .domain.schema_markdown import render_schema_markdown
+from .domain.tlp import (
     TLP_AMBER,
     TLP_AMBER_STRICT,
     TLP_CLEAR,
@@ -76,51 +90,81 @@ from .tlp import (
     parse_tlp,
     tlp_rank,
 )
-from .validator import ValidationOptions, validate_bundle_dir, validate_bundle_fs
-from .verifier import BundleVerifier
+from .domain.value_objects import (
+    BundleRelPath,
+    ConceptId,
+    HalfOpenInterval,
+    SecurityClassification,
+    Sha256Digest,
+    Timestamp,
+)
+from .entrypoints.client import ODKNClient
+from .entrypoints.mcp_stdio import UNIFORM_MCP_ERROR_MESSAGE, MCPServer
+
+_logging.getLogger("odkn").addHandler(_logging.NullHandler())
 
 __all__ = [
+    "AccessKind",
+    "AccessTierHint",
+    "AttestationRole",
+    "AttributionResult",
+    "BundleFS",
+    "BundleRelPath",
+    "BundleSizeLimitError",
+    "BundleVerifier",
+    "BundleVerifyResult",
+    "ConceptEntry",
+    "ConceptId",
+    "ContractAdapterRegistry",
+    "ContractField",
+    "ContractParseError",
+    "ContractSchemaAdapter",
+    "CryptoTier",
+    "DistributionProfiler",
+    "DriftStatus",
+    "EntityType",
+    "Finding",
+    "HalfOpenInterval",
+    "LocalPubKeyProvider",
+    "MCPServer",
+    "MinTrustProfile",
+    "NodeProviderOverride",
+    "NodeTrustConfig",
+    "ODKNClient",
     "ODKN_VERSION",
+    "OKFDocument",
+    "ProfileResult",
+    "ProfilerRegistry",
+    "ProviderEvidence",
+    "ProviderRegistry",
     "ROLE_BUNDLE_MAINTAINER",
     "ROLE_CLI_EXECUTOR_SIGNER",
     "ROLE_CONCEPT_SIGNER",
     "ROLE_GOVERNANCE_SIGNER",
     "ROLE_OPS_SIGNER",
     "SCHEMA_VERSION",
+    "SecurityClassification",
+    "Severity",
+    "Sha256Digest",
+    "SignerRole",
+    "TLPLevel",
     "TLP_AMBER",
     "TLP_AMBER_STRICT",
     "TLP_CLEAR",
     "TLP_GREEN",
     "TLP_RED",
+    "Timestamp",
+    "TrustTier",
     "UNIFORM_MCP_ERROR_MESSAGE",
-    "AttributionResult",
-    "BundleFS",
-    "BundleVerifier",
-    "BundleVerifyResult",
-    "ConceptEntry",
-    "ContractAdapterRegistry",
-    "ContractField",
-    "ContractParseError",
-    "ContractSchemaAdapter",
-    "DistributionProfiler",
-    "Finding",
-    "LocalPubKeyProvider",
-    "MCPServer",
-    "NodeProviderOverride",
-    "NodeTrustConfig",
-    "ODKNClient",
-    "OKFDocument",
-    "ProfileResult",
-    "ProfilerRegistry",
-    "ProviderEvidence",
-    "ProviderRegistry",
     "ValidationOptions",
     "VariableBinding",
     "VerificationContext",
     "VerificationProvider",
     "VerificationReport",
+    "VerifiedConceptView",
     "VerifyConceptResult",
     "VerifyOptions",
+    "WrapperProvenance",
     "default_contract_registry",
     "default_profiler_registry",
     "extract_bundle_tlp_ceiling",

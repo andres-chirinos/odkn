@@ -184,13 +184,40 @@ def update_variables_index_markdown(existing_text: str, rendered_section: str) -
     return "\n".join(new_lines).rstrip("\n") + "\n"
 
 
+MCP_SCHEMA_MARKDOWN_MAX_BYTES = 32 << 10
+MCP_SCHEMA_MARKDOWN_MAX_FIELDS = 500
+
+
+def cap_schema_markdown_rows(
+    markdown: str,
+    max_bytes: int = MCP_SCHEMA_MARKDOWN_MAX_BYTES,
+) -> tuple[str, bool]:
+    """Truncate rendered Markdown strictly on complete GFM table-row boundaries."""
+    encoded = markdown.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return markdown, False
+    lines = markdown.splitlines(keepends=True)
+    kept: list[str] = []
+    used = 0
+    for ln in lines:
+        ln_bytes = len(ln.encode("utf-8"))
+        if used + ln_bytes > max_bytes:
+            break
+        kept.append(ln)
+        used += ln_bytes
+    return "".join(kept), True
+
+
 __all__ = [
     "CONTRACT_MAX_BYTES",
     "CONTRACT_MAX_YAML_DEPTH",
     "CONTRACT_MAX_YAML_NODES",
     "DERIVED_NOTICE_LINE",
     "DESCRIPTION_MAX_CHARS",
+    "MCP_SCHEMA_MARKDOWN_MAX_BYTES",
+    "MCP_SCHEMA_MARKDOWN_MAX_FIELDS",
     "RELATION_PREDICATES",
+    "cap_schema_markdown_rows",
     "extract_variable_relations",
     "render_schema_markdown",
     "sanitize_cell",

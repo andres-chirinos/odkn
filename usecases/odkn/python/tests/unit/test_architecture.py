@@ -347,7 +347,8 @@ FLAT_SHIM_NAMES: frozenset[str] = frozenset(LEGACY_SHIM_MANIFEST.keys())
 def _resolve_import_from(pkg_parts: list[str], node: ast.ImportFrom) -> str:
     if node.level == 0:
         return node.module or ""
-    base = pkg_parts[: len(pkg_parts) - node.level + 1]
+    keep = len(pkg_parts) - (node.level - 1)
+    base = pkg_parts[: max(0, keep)]
     if node.module:
         return ".".join([*base, node.module])
     return ".".join(base)
@@ -432,10 +433,7 @@ def _is_allowed_pure_stdlib(mod: str, names: list[str], in_tc: bool) -> bool:
 
 def _module_pkg_parts(py_file: Path) -> list[str]:
     rel = py_file.relative_to(PYTHON_ROOT / "src").with_suffix("")
-    parts = list(rel.parts)
-    if parts[-1] == "__init__":
-        return parts[:-1]
-    return parts
+    return list(rel.parts[:-1])
 
 
 def _assert_subpackage_import_not_shim(rel_label: str, lineno: int, mod: str, names: list[str]) -> list[str]:
@@ -535,21 +533,33 @@ def test_hexagonal_layer_import_and_purity_boundaries() -> None:
     wiring_py = SRC_ODKN / "_wiring.py"
     if wiring_py.is_file():
         rel_label = str(wiring_py.relative_to(PYTHON_ROOT))
-        for lineno, mod, names, _in_tc in _iter_imports(wiring_py, ["odkn", "_wiring"]):
+        for lineno, mod, names, _in_tc in _iter_imports(wiring_py, ["odkn"]):
             violations.extend(_assert_subpackage_import_not_shim(rel_label, lineno, mod, names))
             if mod.startswith("odkn.entrypoints"):
                 violations.append(
                     f"{rel_label}:{lineno}: _wiring.py must remain acyclic downward and never import '{mod}'."
                 )
 
-    # 6. Converted flat shims (# odkn-legacy-shim marker)
+    # 6. Converted flat shims (# odkn-legacy-shim marker) and root facade (__init__.py, __main__.py)
+    for facade_name in ("__init__.py", "__main__.py"):
+        facade_py = SRC_ODKN / facade_name
+        if not facade_py.is_file():
+            continue
+        rel_label = str(facade_py.relative_to(PYTHON_ROOT))
+        for lineno, mod, names, _in_tc in _iter_imports(facade_py, ["odkn"]):
+            for part in FLAT_SHIM_NAMES:
+                if mod == f"odkn.{part}" or mod.startswith(f"odkn.{part}."):
+                    violations.append(
+                        f"{rel_label}:{lineno}: root facade must import canonical subpackages/_wiring, not flat shim '{mod}'."
+                    )
+
     for shim_name in sorted(FLAT_SHIM_NAMES):
         shim_py = SRC_ODKN / f"{shim_name}.py"
         text = shim_py.read_text(encoding="utf-8")
         if "# odkn-legacy-shim" not in text:
             continue
         rel_label = str(shim_py.relative_to(PYTHON_ROOT))
-        for lineno, mod, _names, _in_tc in _iter_imports(shim_py, ["odkn", shim_name]):
+        for lineno, mod, _names, _in_tc in _iter_imports(shim_py, ["odkn"]):
             top_pkg = mod.split(".")[0]
             if top_pkg in ("fcntl", "msvcrt", "yaml", "jsonschema", "cryptography", "click", "subprocess"):
                 violations.append(f"{rel_label}:{lineno}: legacy shim must not import '{mod}'.")
@@ -706,3 +716,16 @@ def test_public_exports_and_legacy_shims_parity_progressive() -> None:
             assert not leaked, (
                 f"Legacy shim odkn.{mod_name} leaks unexpected imported attributes: {sorted(leaked)}"
             )
+            origin_by_sym: dict[str, str] = {}
+            for _lineno, imp_mod, imp_names, _in_tc in _iter_imports(
+                SRC_ODKN / f"{mod_name}.py", ["odkn"]
+            ):
+                if imp_mod.startswith("odkn."):
+                    for n in imp_names:
+                        origin_by_sym[n] = imp_mod
+            for sym in expected_symbols:
+                assert sym in origin_by_sym, f"Shim odkn.{mod_name} does not re-export '{sym}' from canonical module"
+                origin_mod = importlib.import_module(origin_by_sym[sym])
+                assert getattr(mod, sym) is getattr(origin_mod, sym), (
+                    f"Object identity mismatch: odkn.{mod_name}.{sym} is not {origin_by_sym[sym]}.{sym}"
+                )

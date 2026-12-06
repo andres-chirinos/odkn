@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Sequence
 from typing import Any
@@ -12,6 +13,7 @@ DRIFT_MAX_BYTES = 256 << 10
 DRIFT_PROFILE_MAX_BYTES = 16 << 10
 DRIFT_HEARTBEAT_MAX_BYTES = 16 << 10
 DRIFT_SUMMARY_MAX_CHARS = 512
+MCP_CONCEPT_PROFILES_MAX_BYTES = 32 << 10
 
 DEFAULT_PROFILE_MAX_ROWS = 500_000
 DEFAULT_PROFILE_MAX_BYTES = 50 << 20
@@ -77,4 +79,30 @@ def _shed_observed_profile(profile_obj: dict[str, Any], max_bytes: int = DRIFT_P
 
     if _size(out) > max_bytes:
         raise ValueError(f"observed_profile still exceeds {max_bytes} bytes after progressive shedding")
+    return out
+
+
+def truncate_report_profiles(
+    report_dict: dict[str, Any],
+    max_bytes: int = MCP_CONCEPT_PROFILES_MAX_BYTES,
+) -> dict[str, Any]:
+    """Enforce aggregate observed_profile byte budget on a copy for MCP get_concept."""
+    obs = report_dict.get("observed_attestation")
+    if not isinstance(obs, dict) or not isinstance(obs.get("distributions"), list):
+        return report_dict
+    out = copy.deepcopy(report_dict)
+    out_obs = out["observed_attestation"]
+    used = 0
+    truncated = False
+    for dist in out_obs["distributions"]:
+        if not isinstance(dist, dict) or dist.get("observed_profile") is None:
+            continue
+        size = len(json.dumps(dist["observed_profile"], separators=(",", ":")).encode("utf-8"))
+        if used + size > max_bytes:
+            dist["observed_profile"] = None
+            truncated = True
+        else:
+            used += size
+    if truncated:
+        out_obs["observed_profiles_truncated"] = True
     return out
