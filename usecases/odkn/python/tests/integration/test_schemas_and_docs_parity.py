@@ -200,3 +200,41 @@ def test_pyproject_version_parity_and_agent_worktree_confinement(tmp_path: Path)
         assert wt_mod.main(["create", "feat/demo-task", "--reuse-existing"], start_dir=git_repo) == 0
         assert wt_mod.main(["list", "--json"], start_dir=git_repo) == 0
         assert wt_mod.main(["remove", "feat/demo-task"], start_dir=git_repo) == 0
+
+
+def test_pypi_metadata_py_typed_and_release_script_helpers(tmp_path: Path) -> None:
+    """Verify PEP 561 py.typed, PyPI pyproject metadata, and scripts/release.py helpers."""
+    import importlib.util
+    import tomllib
+
+    import pytest
+
+    pkg_root = Path(__file__).resolve().parents[2]
+    assert (pkg_root / "src" / "odkn" / "py.typed").is_file()
+
+    pyproj = tomllib.loads((pkg_root / "pyproject.toml").read_text(encoding="utf-8"))
+    proj = pyproj["project"]
+    assert proj["name"] == "odkn"
+    assert proj["readme"] == "README.md"
+    assert "Typing :: Typed" in proj["classifiers"]
+    assert "Repository" in proj["urls"] and "Documentation" in proj["urls"]
+
+    rel_script = pkg_root / "scripts" / "release.py"
+    spec = importlib.util.spec_from_file_location("_odkn_release", rel_script)
+    assert spec is not None and spec.loader is not None
+    rel_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rel_mod)
+
+    assert rel_mod.validate_semver("v0.5.1") == "0.5.1"
+    with pytest.raises(ValueError):
+        rel_mod.validate_semver("0.5")
+
+    fake_pkg = tmp_path / "pkg"
+    (fake_pkg / "src" / "odkn" / "domain").mkdir(parents=True)
+    (fake_pkg / "pyproject.toml").write_text('[project]\nname = "odkn"\nversion = "0.5.0"\n', encoding="utf-8")
+    (fake_pkg / "src" / "odkn" / "domain" / "models.py").write_text('ODKN_VERSION = "0.5.0"\n', encoding="utf-8")
+    rel_mod.bump_python_version_files(fake_pkg, "0.6.0")
+    assert 'version = "0.6.0"' in (fake_pkg / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'ODKN_VERSION = "0.6.0"' in (fake_pkg / "src" / "odkn" / "domain" / "models.py").read_text(
+        encoding="utf-8"
+    )

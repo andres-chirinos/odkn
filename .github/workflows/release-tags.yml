@@ -1,40 +1,61 @@
-name: ODKN Release Tag Verification
+name: ODKN Release & PyPI Trusted Publishing
 
 on:
   push:
     tags:
       - "odkn-py-v*"
       - "odkn-spec-v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Existing annotated tag on main (e.g. odkn-py-v0.5.0)"
+        required: true
+        type: string
+      publish_target:
+        description: "Publication target(s)"
+        required: true
+        type: choice
+        default: "github-only"
+        options:
+          - "github-only"
+          - "testpypi"
+          - "pypi"
+          - "both"
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag_name || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   verify-and-build:
-    name: Verify Annotated Release Tag on main & Build Artifacts
+    name: Verify Annotated Release Tag on main & Build Distributions
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
       tag_prefix: ${{ steps.meta.outputs.tag_prefix }}
     steps:
-      - name: Checkout tag
+      - name: Checkout target tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag_name || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify annotated tag object and main-branch ancestry
         id: meta
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          RAW_TAG: ${{ inputs.tag_name || github.ref_name }}
         run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TAG_NAME="${RAW_TAG#refs/tags/}"
+          git fetch --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main \
+            "+refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
           obj_type=$(git cat-file -t "refs/tags/$TAG_NAME")
           if [[ "$obj_type" != "tag" ]]; then
             echo "error: $TAG_NAME is a $obj_type object; annotated tag (git tag -a) required." >&2
@@ -44,6 +65,7 @@ jobs:
             echo "error: $TAG_NAME commit is not an ancestor of origin/main." >&2
             exit 1
           fi
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           if [[ "$TAG_NAME" == odkn-py-v* ]]; then
             echo "tag_prefix=odkn-py" >> "$GITHUB_OUTPUT"
           elif [[ "$TAG_NAME" == odkn-spec-v* ]]; then
@@ -61,7 +83,7 @@ jobs:
       - name: Verify odkn-spec-* normative JSON schemas and conformance suites
         if: steps.meta.outputs.tag_prefix == 'odkn-spec'
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
         run: |
           python - <<'PY'
           import json, os, re
@@ -79,10 +101,10 @@ jobs:
           print(f"Verified {tag} ({len(schemas)} schemas + conformance suite)")
           PY
 
-      - name: Verify and build odkn-py-* release package
+      - name: Verify, test, build, and audit odkn-py-* distributions
         if: steps.meta.outputs.tag_prefix == 'odkn-py'
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
           ODKN_REQUIRE_HYPOTHESIS: "1"
           HYPOTHESIS_PROFILE: "ci"
         run: |
@@ -120,14 +142,15 @@ jobs:
           cd usecases/odkn/python
           if [[ "$TAG_NAME" == "odkn-py-v0.4.1" ]]; then
             PYTHONPATH=src pytest -q
+            python -m build --outdir dist .
           else
             ruff check src tests scripts
             PYTHONPATH=src python scripts/generate_reference.py --check
             PYTHONPATH=src pytest --cov=odkn --cov-branch --cov-fail-under=90 -q
             python -m coverage report --include="**/odkn/domain/*,**/odkn/application/*" --fail-under=95
             test ! -d .hypothesis
+            python scripts/release.py verify-dist --dist-dir dist
           fi
-          python -m build --outdir dist .
 
       - name: Upload built wheel and sdist
         if: steps.meta.outputs.tag_prefix == 'odkn-py'
@@ -138,7 +161,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  publish-release:
+  publish-github-release:
     name: Publish Idempotent GitHub Release
     needs: verify-and-build
     runs-on: ubuntu-latest
@@ -157,7 +180,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ needs.verify-and-build.outputs.tag_name }}
           TAG_PREFIX: ${{ needs.verify-and-build.outputs.tag_prefix }}
         run: |
           if gh release view "$TAG_NAME" --repo "$REPO" >/dev/null 2>&1; then
@@ -171,3 +194,69 @@ jobs:
               gh release create "$TAG_NAME" --verify-tag --generate-notes --repo "$REPO"
             fi
           fi
+
+  publish-testpypi:
+    name: Publish to TestPyPI (OIDC Trusted Publisher)
+    needs:
+      - verify-and-build
+      - publish-github-release
+    if: >-
+      needs.verify-and-build.outputs.tag_prefix == 'odkn-py' && (
+        inputs.publish_target == 'testpypi' ||
+        inputs.publish_target == 'both' ||
+        (github.event_name == 'push' && vars.ENABLE_TESTPYPI_PUBLISH == 'true')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/odkn
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download verified wheel and sdist
+        uses: actions/download-artifact@v4
+        with:
+          name: odkn-py-dist
+          path: dist
+
+      - name: Publish distributions to TestPyPI via OIDC
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist/
+          attestations: true
+          skip-existing: true
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC Trusted Publisher + PEP 740 Attestations)
+    needs:
+      - verify-and-build
+      - publish-github-release
+    if: >-
+      needs.verify-and-build.outputs.tag_prefix == 'odkn-py' && (
+        inputs.publish_target == 'pypi' ||
+        inputs.publish_target == 'both' ||
+        (github.event_name == 'push' && vars.ENABLE_PYPI_PUBLISH == 'true')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: pypi
+      url: https://pypi.org/p/odkn
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download verified wheel and sdist
+        uses: actions/download-artifact@v4
+        with:
+          name: odkn-py-dist
+          path: dist
+
+      - name: Publish distributions to PyPI via OIDC
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          attestations: true
