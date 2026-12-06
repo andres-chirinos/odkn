@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.100",
     "ruff>=0.6",
 ]
 
@@ -30,6 +32,29 @@ packages = ["src/odkn"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "unit: fast white-box tests of domain and application layers with zero I/O",
+    "arch: static AST architectural boundary and public export parity checks",
+    "property: deterministic Hypothesis algebraic invariant suites",
+    "integration: outbound adapter tests against real filesystem, archives, and keys",
+    "blackbox: public SDK, CLI, MCP stdio, and legacy flat-shim contract tests",
+    "conformance: normative ODKN v0.3/v0.4 conformance and sample bundle suites",
+]
+
+[tool.coverage.run]
+source = ["odkn"]
+branch = true
+omit = ["*/odkn/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "^\\s*\\.\\.\\.\\s*$",
+    ":\\s*\\.\\.\\.\\s*$",
+    "raise NotImplementedError",
+]
 
 [tool.ruff]
 line-length = 120
