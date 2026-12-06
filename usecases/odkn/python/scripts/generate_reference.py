@@ -260,16 +260,17 @@ def _render_cli_section() -> list[str]:
                 if opt.multiple:
                     flags += " *(repeatable)*"
                 typ = "flag" if opt.is_flag else _format_click_type(opt.type)
+                resolved_default = opt.get_default(ctx)
                 if opt.required:
                     default_str = "**required**"
                 elif opt.is_flag:
-                    default_str = f"`{bool(opt.default)}`"
+                    default_str = f"`{resolved_default is True}`"
                 elif opt.multiple:
                     default_str = "`()`"
-                elif opt.default == "" or opt.default is None or str(opt.default).endswith("UNSET"):
+                elif resolved_default == "" or resolved_default is None:
                     default_str = "`\"\"`"
                 else:
-                    default_str = f"`{opt.default!r}`"
+                    default_str = f"`{resolved_default!r}`"
                 desc = _md_escape(opt.help or "")
                 lines.append(f"| {flags} | `{typ}` | {default_str} | {desc} |")
             lines.append("")
