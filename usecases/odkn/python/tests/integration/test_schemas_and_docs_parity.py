@@ -107,3 +107,24 @@ def test_glossary_and_methodology_okf_frontmatter_and_twelve_strenum_parity(odkn
             assert str(member) in text, (
                 f"Expected {enum_cls.__name__}.{member.name} ({str(member)!r}) in usecases/odkn/GLOSSARY.md"
             )
+
+
+def test_generated_api_reference_in_sync_with_live_code(tmp_path: Path) -> None:
+    """Verify API_REFERENCE.md matches scripts/generate_reference.py --check byte-for-byte."""
+    import importlib.util
+
+    pkg_root = Path(__file__).resolve().parents[2]
+    script_path = pkg_root / "scripts" / "generate_reference.py"
+    ref_path = pkg_root / "API_REFERENCE.md"
+    assert script_path.is_file()
+    assert ref_path.is_file()
+
+    spec = importlib.util.spec_from_file_location("_odkn_gen_ref", script_path)
+    assert spec is not None and spec.loader is not None
+    gen_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen_mod)
+
+    assert gen_mod.main(["--check", "--output", str(ref_path)]) == 0
+    stale_copy = tmp_path / "stale_ref.md"
+    stale_copy.write_text("# Stale\n", encoding="utf-8")
+    assert gen_mod.main(["--check", "--output", str(stale_copy)]) == 1
