@@ -1,4 +1,4 @@
-"""Integration tests for _schemas/ byte parity, locatorRef SSRF grammar, GLOSSARY.md, and METHODOLOGY.md."""
+"""Integration tests for _schemas/ parity, locatorRef SSRF, GLOSSARY/METHODOLOGY, API_REFERENCE, and agent_worktree."""
 
 from __future__ import annotations
 
@@ -128,3 +128,75 @@ def test_generated_api_reference_in_sync_with_live_code(tmp_path: Path) -> None:
     stale_copy = tmp_path / "stale_ref.md"
     stale_copy.write_text("# Stale\n", encoding="utf-8")
     assert gen_mod.main(["--check", "--output", str(stale_copy)]) == 1
+
+
+def test_pyproject_version_parity_and_agent_worktree_confinement(tmp_path: Path) -> None:
+    """Verify pyproject.toml == ODKN_VERSION and agent_worktree.py symlink/flag/lifecycle safety."""
+    import importlib.util
+    import subprocess
+    import tomllib
+
+    import pytest
+
+    from odkn import ODKN_VERSION, SCHEMA_VERSION
+
+    pkg_root = Path(__file__).resolve().parents[2]
+    pyproj = tomllib.loads((pkg_root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproj["project"]["version"] == ODKN_VERSION
+    assert SCHEMA_VERSION == "0.3"
+
+    wt_script = pkg_root / "scripts" / "agent_worktree.py"
+    spec = importlib.util.spec_from_file_location("_odkn_agent_wt", wt_script)
+    assert spec is not None and spec.loader is not None
+    wt_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wt_mod)
+
+    assert wt_mod.branch_to_worktree_slug("feat/adapters-parquet") == "feat--adapters-parquet"
+    assert wt_mod.branch_to_worktree_slug("feat/x") == "feat--x"
+    confined = wt_mod.resolve_confined_worktree_path(tmp_path, "rfc/shacl-validation")
+    assert confined == (tmp_path / ".worktrees" / "rfc--shacl-validation").resolve()
+
+    for bad_branch in (
+        "main",
+        "unknown/foo",
+        "feat/nested/slash",
+        "feat/../escape",
+        "feat/UPPER",
+        "feat/trailing-",
+        "feat/x.lock",
+    ):
+        with pytest.raises(ValueError):
+            wt_mod.validate_agent_branch_name(bad_branch)
+    for bad_slug in ("../escape", "..", "", "sub/dir", "-flag", "BadUpper", "x.lock"):
+        with pytest.raises(ValueError):
+            wt_mod.resolve_confined_worktree_path(tmp_path, bad_slug)
+
+    # Reject symlinked .worktrees directory
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sym_repo = tmp_path / "sym_repo"
+    sym_repo.mkdir()
+    (sym_repo / ".worktrees").symlink_to(outside)
+    with pytest.raises(ValueError, match="symlinked"):
+        wt_mod.resolve_confined_worktree_path(sym_repo, "feat/demo")
+
+    # End-to-end create / list --json / reuse guard / flag injection guard / remove over temp git repo
+    git_repo = tmp_path / "git_repo"
+    git_repo.mkdir()
+    init_res = subprocess.run(["git", "init", "-b", "main", str(git_repo)], capture_output=True, check=False)
+    if init_res.returncode == 0:
+        subprocess.run(["git", "-C", str(git_repo), "config", "user.email", "t@example.org"], check=True)
+        subprocess.run(["git", "-C", str(git_repo), "config", "user.name", "Test"], check=True)
+        (git_repo / "README.md").write_text("# Test\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(git_repo), "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", str(git_repo), "commit", "-m", "init"], check=True)
+
+        assert wt_mod.main(["create", "feat/demo-task", "--base=--detach"], start_dir=git_repo) == 2
+        assert wt_mod.main(["create", "feat/demo-task"], start_dir=git_repo) == 0
+        assert "/.worktrees/" in (git_repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+        # Duplicate branch fails closed without --reuse-existing
+        assert wt_mod.main(["remove", "feat/demo-task"], start_dir=git_repo) == 0
+        assert wt_mod.main(["create", "feat/demo-task"], start_dir=git_repo) == 1
+        assert wt_mod.main(["create", "feat/demo-task", "--reuse-existing"], start_dir=git_repo) == 0
+        assert wt_mod.main(["list", "--json"], start_dir=git_repo) == 0
+        assert wt_mod.main(["remove", "feat/demo-task"], start_dir=git_repo) == 0

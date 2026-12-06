@@ -41,3 +41,7 @@ All submissions, including submissions by project members, require review. We
 use GitHub pull requests for this purpose. Consult
 [GitHub Help](https://help.github.com/articles/about-pull-requests/) for more
 information on using pull requests.
+
+For ODKN branch naming, `--no-ff` Pull Request integration, `odkn-spec-v*` /
+`odkn-py-v*` release tags, and concurrent multi-agent `git worktree` rules, see
+[`docs/GIT_AND_AGENT_WORKFLOW.md`](docs/GIT_AND_AGENT_WORKFLOW.md).

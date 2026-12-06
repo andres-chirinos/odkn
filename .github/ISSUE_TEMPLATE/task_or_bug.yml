@@ -1,0 +1,29 @@
+name: Task or Bug Report
+description: Report a defect, conformance discrepancy, or scoped implementation task.
+title: "[Task] "
+labels: ["triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Category
+      options:
+        - Bug / Conformance Discrepancy
+        - Scoped Feature Task
+        - Documentation / Reference
+        - CI / Developer Tooling
+    validations:
+      required: true
+  - type: input
+    id: scope_lease
+    attributes:
+      label: Target Repository Path / Module
+      description: Repo-root path (e.g., `usecases/odkn/python/src/odkn/adapters/contract_adapters.py` or `src/reference_agent/`).
+      placeholder: "usecases/odkn/python/src/odkn/..."
+  - type: textarea
+    id: details
+    attributes:
+      label: Description / Reproduction Steps
+      description: Exact inputs, expected behavior, and acceptance criteria.
+    validations:
+      required: true

@@ -9,7 +9,7 @@ Integration tests verifying concrete outbound adapters in `odkn.adapters` agains
 - `test_port_contracts.py`: Behavioral equivalence contract tests between in-memory fakes (`MemoryBundle`, `InMemorySnapshotStateStore`) and real OS adapters (`BundleFS`, `FileLockSnapshotStateStore`).
 - `test_fs_and_archives.py`: Symlink escape/`ELOOP` confinement, atomic writes, archive zip-bomb limits, streaming `CSVDistributionProfiler`, `GitSubprocessRevisionProbe`, and contract adapters (`Frictionless`, `ODCS`, `OpenAPI`).
 - `test_crypto_and_snapshot_store.py`: Ed25519 DSSE signing/verification, authority inversion, `ProviderRegistry` `entry_points` isolation, PEM key loaders, `StrEnum` YAML serialization, and file-lock snapshot anti-rollback.
-- `test_schemas_and_docs_parity.py`: `_schemas/` byte parity against `usecases/odkn/schema/`, `locatorRef` SSRF grammar, `GLOSSARY.md` `12`-`StrEnum` parity, and `METHODOLOGY.md` frontmatter validity.
+- `test_schemas_and_docs_parity.py`: `_schemas/` byte parity against `usecases/odkn/schema/`, `locatorRef` SSRF grammar, `GLOSSARY.md` `12`-`StrEnum` parity, `METHODOLOGY.md` frontmatter validity, `API_REFERENCE.md` `--check` parity, `pyproject.toml == ODKN_VERSION`, and `agent_worktree.py` confinement/lifecycle safety.
 
 ## Invariants
 

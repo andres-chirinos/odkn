@@ -1,0 +1,37 @@
+name: Design RFC Proposal
+description: Propose an OKF Core change, normative ODKN profile extension, or SDK architectural RFC.
+title: "[RFC] "
+labels: ["rfc", "design"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Motivation
+      description: What interoperability, security, or architectural gap does this solve?
+    validations:
+      required: true
+  - type: dropdown
+    id: target_scope
+    attributes:
+      label: Primary Target Scope
+      options:
+        - OKF Core Format & Reference Agent (SPEC.md / src/reference_agent)
+        - ODKN Normative Profile & Schemas (odkn-spec)
+        - ODKN Python Reference SDK (odkn-py)
+        - Agent Skills & Operational Tooling
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design & Alternatives Considered
+      description: High-level design summary (link `rfc/<slug>` PR for `docs/designs/odkn-<slug>.md` once opened).
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & Privacy Considerations (RFC 2360 / STANDARDS_PROCESS.md §4)
+      description: Threat model, trust boundaries, fail-closed behavior, TLP/oracle exposure, and IPI/PII impact.
+    validations:
+      required: true
