@@ -162,6 +162,7 @@ def synthesize_concept_schema_markdown_workflow(
     field_cache: MutableMapping[tuple[str, str], tuple[str, list[ContractField]]] | None = None,
     require_verified: bool = False,
     max_fields: int = 500,
+    relation_filter: Callable[[str, str], bool] | None = None,
 ) -> tuple[str, bool, SecurityClassification]:
     """Synthesize derived GFM schema Markdown with content-addressed caching and Variable pre-filtering."""
     raw_fields: list[ContractField] = []
@@ -245,9 +246,12 @@ def synthesize_concept_schema_markdown_workflow(
                 continue
             matched = adapter.resolve_fragment(fragment, cfields)
             if matched is not None:
+                rels = extract_variable_relations(vitem.entry.doc.frontmatter)
+                if relation_filter is not None:
+                    rels = tuple(r for r in rels if relation_filter(vitem.entry.rel_path, r))
                 local_vars[(matched.resource, matched.field)] = VariableBinding(
                     rel_path=vitem.entry.rel_path,
-                    relations=extract_variable_relations(vitem.entry.doc.frontmatter),
+                    relations=rels,
                 )
                 sec = sec.join(
                     SecurityClassification(

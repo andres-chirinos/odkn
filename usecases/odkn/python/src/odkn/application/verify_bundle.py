@@ -730,6 +730,9 @@ def verify_bundle_workflow(
                                         message=f"signer {attr.subject_id} not in node trust_providers.yaml",
                                     )
                                 )
+                            pred_obj = stmt.get("predicate") if isinstance(stmt, dict) else None
+                            att_role = str(pred_obj.get("attestation_role") or "") if isinstance(pred_obj, dict) else ""
+                            res.concept_attestation_roles.setdefault(c.concept_id, {})[signer_key] = att_role
                             rep.verified_attributions.append(attr)
                 except Exception as exc:
                     rep.diagnostics.append(
