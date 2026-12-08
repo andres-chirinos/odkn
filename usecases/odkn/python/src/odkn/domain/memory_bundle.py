@@ -67,15 +67,32 @@ class MemoryBundle:
         raw = self.read_bytes(rel_path, max_bytes=max_bytes)
         return raw, hashlib.sha256(raw).hexdigest()
 
-    def open_bounded_stream(self, rel_path: str, *, max_bytes: int) -> BoundedStream:
+    def open_bounded_stream(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int,
+        compute_full_sha256: bool = False,
+    ) -> BoundedStream:
         clean = _clean_bundle_rel(rel_path)
         if clean not in self._mem:
             raise FileNotFoundError(clean)
         raw = self._mem[clean]
         total_size = len(raw)
+        digest = hashlib.sha256(raw).hexdigest() if compute_full_sha256 else None
         if total_size > max_bytes:
-            return BoundedStream(stream=io.BytesIO(raw[:max_bytes]), total_size=total_size, truncated=True)
-        return BoundedStream(stream=io.BytesIO(raw), total_size=total_size, truncated=False)
+            return BoundedStream(
+                stream=io.BytesIO(raw[:max_bytes]),
+                total_size=total_size,
+                truncated=True,
+                full_sha256=digest,
+            )
+        return BoundedStream(
+            stream=io.BytesIO(raw),
+            total_size=total_size,
+            truncated=False,
+            full_sha256=digest,
+        )
 
 
 class OverlayBundle:
@@ -146,13 +163,34 @@ class OverlayBundle:
         res: tuple[bytes, str] = self._fallback.read_verified_blob(clean, max_bytes=max_bytes)
         return res
 
-    def open_bounded_stream(self, rel_path: str, *, max_bytes: int) -> BoundedStream:
+    def open_bounded_stream(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int,
+        compute_full_sha256: bool = False,
+    ) -> BoundedStream:
         clean = _clean_bundle_rel(rel_path)
         if clean in self._verified:
             raw = self._verified[clean]
             total = len(raw)
+            digest = hashlib.sha256(raw).hexdigest() if compute_full_sha256 else None
             if total > max_bytes:
-                return BoundedStream(stream=io.BytesIO(raw[:max_bytes]), total_size=total, truncated=True)
-            return BoundedStream(stream=io.BytesIO(raw), total_size=total, truncated=False)
-        res: BoundedStream = self._fallback.open_bounded_stream(clean, max_bytes=max_bytes)
+                return BoundedStream(
+                    stream=io.BytesIO(raw[:max_bytes]),
+                    total_size=total,
+                    truncated=True,
+                    full_sha256=digest,
+                )
+            return BoundedStream(
+                stream=io.BytesIO(raw),
+                total_size=total,
+                truncated=False,
+                full_sha256=digest,
+            )
+        res: BoundedStream = self._fallback.open_bounded_stream(
+            clean,
+            max_bytes=max_bytes,
+            compute_full_sha256=compute_full_sha256,
+        )
         return res

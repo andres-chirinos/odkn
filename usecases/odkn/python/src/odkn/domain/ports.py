@@ -54,7 +54,13 @@ class ReadableBundlePort(Protocol):
 
     def read_verified_blob(self, rel_path: str, *, max_bytes: int = 4 << 20) -> tuple[bytes, str]: ...
 
-    def open_bounded_stream(self, rel_path: str, *, max_bytes: int) -> BoundedStream: ...
+    def open_bounded_stream(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int,
+        compute_full_sha256: bool = False,
+    ) -> BoundedStream: ...
 
 
 @runtime_checkable

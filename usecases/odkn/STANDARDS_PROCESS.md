@@ -60,8 +60,9 @@ Para equilibrar interoperabilidad real con velocidad de iteración:
    - Para promover de `0.x` a `1.0` `Normative`, `MUST` contar con:
      - Suite *golden* de conformidad independiente del lenguaje (`usecases/odkn/conformance/suite.json`) con casos positivos y negativos deterministas.
      - Al menos **2 implementaciones independientes** (p. ej. `usecases/odkn/python/` y un validador independiente en TypeScript/Rust/Go) que pasen el 100% de los casos del tier `core` y `visibility`.
-2. **Extensiones y Perfiles Institucionales** (Capa 2 `.odkn/access/`, Capa 3 `.odkn/policy/`, proveedores `firmadigital.bo` / `oidcsession` / `did-webvh`, `gittuf`, proyecciones RDF/SHACL):
+2. **Extensiones y Perfiles Institucionales** (Capa 2 `.odkn/access/`, Capa 3 `.odkn/policy/`, proveedores `firmadigital.bo` / `oidcsession` / `did-webvh`, `gittuf`, proyecciones RDF/SHACL y extensiones de proyección para consumidores estáticos como `odkn-catalog-export.schema.json`):
    - Pueden alcanzar estado `Implemented` y `Normative` dentro de `0.x` con **1 implementación de referencia verificada** más vectores de conformidad en `usecases/odkn/conformance/suite.json` (`suite_tier` específico) y revisión de seguridad documentada.
+   - La extensión de proyección `odkn-catalog-export.schema.json` (contrato agnóstico de UI para compilación de catálogos estáticos) se versiona mediante SemVer independiente `catalog_format_version` (iniciando en `"1.0.0"`), desacoplado de `SCHEMA_VERSION = "0.3"` del núcleo ODKN sobre OKF v0.3.
 
 ---
 

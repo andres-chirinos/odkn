@@ -7,11 +7,14 @@ import hashlib
 import io
 import os
 import posixpath
+import secrets
+import shutil
 import stat
 import tarfile
 import tempfile
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
@@ -221,27 +224,54 @@ class BundleFS:
                 h.update(chunk)
         return h.hexdigest()
 
-    def open_bounded_stream(self, rel_path: str, *, max_bytes: int) -> BoundedStream:
+    def open_bounded_stream(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int,
+        compute_full_sha256: bool = False,
+    ) -> BoundedStream:
         if self._mem_bundle is not None:
-            return self._mem_bundle.open_bounded_stream(rel_path, max_bytes=max_bytes)
+            return self._mem_bundle.open_bounded_stream(
+                rel_path,
+                max_bytes=max_bytes,
+                compute_full_sha256=compute_full_sha256,
+            )
         fd, st, _clean = self._open_regular_fd(rel_path)
         chunks: list[bytes] = []
         bytes_read = 0
         truncated = False
+        hasher = hashlib.sha256() if compute_full_sha256 else None
+        extra_bytes = 0
         with os.fdopen(fd, "rb") as fh:
             while True:
                 remaining = max_bytes - bytes_read
                 if remaining <= 0:
-                    if fh.read(1):
+                    if hasher is not None:
+                        while True:
+                            tail = fh.read(_READ_CHUNK_SIZE)
+                            if not tail:
+                                break
+                            truncated = True
+                            extra_bytes += len(tail)
+                            hasher.update(tail)
+                    elif fh.read(1):
                         truncated = True
                     break
                 chunk = fh.read(min(_READ_CHUNK_SIZE, remaining))
                 if not chunk:
                     break
                 chunks.append(chunk)
+                if hasher is not None:
+                    hasher.update(chunk)
                 bytes_read += len(chunk)
-        total_size = max(st.st_size, bytes_read + (1 if truncated else 0))
-        return BoundedStream(stream=io.BytesIO(b"".join(chunks)), total_size=total_size, truncated=truncated)
+        total_size = max(st.st_size, bytes_read + extra_bytes + (1 if truncated and extra_bytes == 0 else 0))
+        return BoundedStream(
+            stream=io.BytesIO(b"".join(chunks)),
+            total_size=total_size,
+            truncated=truncated,
+            full_sha256=hasher.hexdigest() if hasher is not None else None,
+        )
 
 
 def _read_bounded_archive_member(stream: IO[bytes], remaining: int, name: str) -> bytes:
@@ -345,6 +375,61 @@ def pack_archive_tar_gz(
     return out
 
 
+@contextmanager
+def stage_and_replace_export_dir(
+    output_dir: str | Path,
+    forbidden_roots: Sequence[Path] = (),
+) -> Iterator[AtomicFileSystemWriter]:
+    """Stage catalog files in a sibling temp dir and two-phase swap into output_dir with rollback."""
+    out = Path(output_dir)
+    if out.is_symlink():
+        raise ValueError(f"output_dir must not be a symlink: {output_dir!r}")
+    resolved_out = out.resolve()
+    if resolved_out == resolved_out.parent:
+        raise ValueError(f"output_dir must not resolve to filesystem root: {resolved_out}")
+    if out.exists() and not out.is_dir():
+        raise ValueError(f"output_dir exists and is not a directory: {output_dir!r}")
+
+    for raw_root in forbidden_roots:
+        res_root = Path(raw_root).resolve()
+        if resolved_out == res_root:
+            raise ValueError(f"output_dir {resolved_out} must not equal input bundle path {res_root}")
+        if res_root in resolved_out.parents:
+            raise ValueError(f"output_dir {resolved_out} must not be nested inside input bundle {res_root}")
+        if resolved_out in res_root.parents:
+            raise ValueError(f"output_dir {resolved_out} must not be an ancestor of input bundle {res_root}")
+
+    resolved_out.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_hex(8)
+    stage_dir = Path(tempfile.mkdtemp(prefix=f".odkn-catalog-stage-{token}-", dir=str(resolved_out.parent)))
+    try:
+        yield AtomicFileSystemWriter(stage_dir)
+    except BaseException:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        raise
+
+    if resolved_out.is_symlink():
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        raise ValueError(f"output_dir became a symlink during staging: {resolved_out}")
+
+    if resolved_out.exists():
+        old_dir = resolved_out.parent / f".odkn-catalog-old-{token}"
+        os.replace(resolved_out, old_dir)
+        try:
+            os.replace(stage_dir, resolved_out)
+        except OSError:
+            os.replace(old_dir, resolved_out)
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            raise
+        shutil.rmtree(old_dir)
+    else:
+        try:
+            os.replace(stage_dir, resolved_out)
+        except OSError:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            raise
+
+
 __all__ = [
     "AtomicFileSystemWriter",
     "BundleFS",
@@ -354,5 +439,6 @@ __all__ = [
     "VERIFIED_ASSET_DEFAULT_MAX_BYTES",
     "open_bundle",
     "pack_archive_tar_gz",
+    "stage_and_replace_export_dir",
     "write_host_file_atomic",
 ]

@@ -1,0 +1,747 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odkn.org/schemas/odkn-catalog-export-v1.0.json",
+  "title": "ODKN Static Catalog Export Contract (v1.0.0)",
+  "description": "RE2-safe Draft 2020-12 JSON Schema for odkn catalog export artifacts (catalog_manifest.json, Tier 1 rows, Tier 2 packs, and .well-known/odkn.json).",
+  "$ref": "#/$defs/catalogManifest",
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "bundleSlug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "pipeSlugList": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9][a-z0-9._-]*(?:\\|[a-z0-9][a-z0-9._-]*)*)?$"
+    },
+    "rfc3339Utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "tableColumnSchema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "enum": ["utf8", "int64", "float64", "bool"] },
+        "nullable": { "type": "boolean" }
+      },
+      "required": ["name", "type", "nullable"],
+      "additionalProperties": false
+    },
+    "tableEntry": {
+      "type": "object",
+      "properties": {
+        "ndjson": { "type": "string", "minLength": 1 },
+        "csv": { "type": ["string", "null"] },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "csv_sha256": {
+          "anyOf": [
+            { "$ref": "#/$defs/sha256" },
+            { "type": "null" }
+          ]
+        },
+        "rows": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["ndjson", "csv", "sha256", "csv_sha256", "rows"],
+      "additionalProperties": false
+    },
+    "packEntry": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["path", "bundle_slug", "sha256", "bytes", "count"],
+      "additionalProperties": false
+    },
+    "discoverySegment": {
+      "type": "object",
+      "properties": {
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "bytes": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["bundle_slug", "path", "sha256", "bytes"],
+      "additionalProperties": false
+    },
+    "segmentedDiscoveryEntry": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "segmented": { "type": "boolean" },
+        "segments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/discoverySegment" }
+        }
+      },
+      "required": ["path", "sha256", "segmented", "segments"],
+      "additionalProperties": false
+    },
+    "simpleDiscoveryEntry": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "required": ["path", "sha256"],
+      "additionalProperties": false
+    },
+    "bundleManifestEntry": {
+      "type": "object",
+      "properties": {
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "bundle_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "overview_markdown": { "type": "string" },
+        "concept_count": { "type": "integer", "minimum": 0 },
+        "snapshot_valid_end": { "type": ["string", "null"] }
+      },
+      "required": [
+        "bundle_slug",
+        "bundle_id",
+        "title",
+        "overview_markdown",
+        "concept_count",
+        "snapshot_valid_end"
+      ],
+      "additionalProperties": false
+    },
+    "catalogManifest": {
+      "type": "object",
+      "properties": {
+        "catalog_format_version": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "okf_schema_version": {
+          "type": "string",
+          "const": "0.3"
+        },
+        "odkn_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "generated_at": { "$ref": "#/$defs/rfc3339Utc" },
+        "max_tlp": {
+          "type": "string",
+          "enum": ["TLP:CLEAR", "TLP:GREEN"]
+        },
+        "exported_tlp_ceiling": {
+          "type": "string",
+          "enum": ["TLP:CLEAR", "TLP:GREEN"]
+        },
+        "min_trust": {
+          "type": "string",
+          "enum": ["discovery", "production", "regulated"]
+        },
+        "bundles": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/bundleManifestEntry" }
+        },
+        "table_schemas": {
+          "type": "object",
+          "properties": {
+            "bundle_summaries": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/tableColumnSchema" }
+            },
+            "catalog_nodes": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/tableColumnSchema" }
+            },
+            "catalog_edges": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/tableColumnSchema" }
+            },
+            "catalog_variables": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/tableColumnSchema" }
+            }
+          },
+          "required": [
+            "bundle_summaries",
+            "catalog_nodes",
+            "catalog_edges",
+            "catalog_variables"
+          ],
+          "additionalProperties": false
+        },
+        "tables": {
+          "type": "object",
+          "properties": {
+            "bundle_summaries": { "$ref": "#/$defs/tableEntry" },
+            "catalog_nodes": { "$ref": "#/$defs/tableEntry" },
+            "catalog_edges": { "$ref": "#/$defs/tableEntry" },
+            "catalog_variables": { "$ref": "#/$defs/tableEntry" }
+          },
+          "required": [
+            "bundle_summaries",
+            "catalog_nodes",
+            "catalog_edges",
+            "catalog_variables"
+          ],
+          "additionalProperties": false
+        },
+        "packs": {
+          "type": "object",
+          "properties": {
+            "docs": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/packEntry" }
+            },
+            "previews": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/packEntry" }
+            }
+          },
+          "required": ["docs", "previews"],
+          "additionalProperties": false
+        },
+        "discovery": {
+          "type": "object",
+          "properties": {
+            "catalog_jsonld": { "$ref": "#/$defs/segmentedDiscoveryEntry" },
+            "well_known_odkn": { "$ref": "#/$defs/simpleDiscoveryEntry" },
+            "llms_txt": { "$ref": "#/$defs/simpleDiscoveryEntry" },
+            "llms_full_txt": { "$ref": "#/$defs/segmentedDiscoveryEntry" }
+          },
+          "required": [
+            "catalog_jsonld",
+            "well_known_odkn",
+            "llms_txt",
+            "llms_full_txt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "catalog_format_version",
+        "okf_schema_version",
+        "odkn_version",
+        "generated_at",
+        "max_tlp",
+        "exported_tlp_ceiling",
+        "min_trust",
+        "bundles",
+        "table_schemas",
+        "tables",
+        "packs",
+        "discovery"
+      ],
+      "additionalProperties": false
+    },
+    "bundleSummaryRow": {
+      "type": "object",
+      "properties": {
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "bundle_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "okf_version": { "type": "string", "const": "0.3" },
+        "did": { "type": ["string", "null"] },
+        "base_uri": { "type": ["string", "null"] },
+        "exported_tlp_ceiling": { "type": "string", "enum": ["TLP:CLEAR", "TLP:GREEN"] },
+        "min_trust_applied": { "type": "string", "enum": ["discovery", "production", "regulated"] },
+        "concept_count": { "type": "integer", "minimum": 0 },
+        "variable_count": { "type": "integer", "minimum": 0 },
+        "edge_count": { "type": "integer", "minimum": 0 },
+        "snapshot_valid_end": { "type": ["string", "null"] },
+        "last_drift_run_at": { "type": ["string", "null"] },
+        "git_main_sha": { "type": ["string", "null"] }
+      },
+      "required": [
+        "bundle_slug",
+        "bundle_id",
+        "title",
+        "description",
+        "okf_version",
+        "did",
+        "base_uri",
+        "exported_tlp_ceiling",
+        "min_trust_applied",
+        "concept_count",
+        "variable_count",
+        "edge_count",
+        "snapshot_valid_end",
+        "last_drift_run_at",
+        "git_main_sha"
+      ],
+      "additionalProperties": false
+    },
+    "catalogNodeRow": {
+      "type": "object",
+      "properties": {
+        "node_key": { "type": "string", "minLength": 3 },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "concept_id": { "type": "string", "minLength": 1 },
+        "rel_path": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "okf_type": { "type": "string" },
+        "odkn_category": {
+          "type": "string",
+          "enum": ["generic", "data", "service", "metric", "computation"]
+        },
+        "status": { "type": "string" },
+        "effective_tlp": { "type": "string", "enum": ["TLP:CLEAR", "TLP:GREEN"] },
+        "access_rights": {
+          "type": "string",
+          "enum": ["PUBLIC", "RESTRICTED", "NON_PUBLIC"]
+        },
+        "access_tier_hint": {
+          "type": ["string", "null"],
+          "enum": ["L0", "L1", "L2", "L3", null]
+        },
+        "access_kinds_pipe": { "$ref": "#/$defs/pipeSlugList" },
+        "auth_schemes_pipe": { "$ref": "#/$defs/pipeSlugList" },
+        "has_odrl_policy": { "type": "boolean" },
+        "allow_external_llm_context": { "type": "boolean" },
+        "trust_tier": {
+          "type": "string",
+          "enum": ["unverified", "machine-confirmed", "human-reviewed"]
+        },
+        "crypto_tier": {
+          "type": "string",
+          "enum": ["unsigned", "automation-signed", "human-signed", "institution-signed"]
+        },
+        "crypto_verified": { "type": "boolean" },
+        "origin_verified": { "type": "boolean" },
+        "primary_signer_role": {
+          "type": ["string", "null"],
+          "enum": ["custodian", "curator", "observer", null]
+        },
+        "primary_signer_subject": { "type": ["string", "null"] },
+        "is_stale": { "type": "boolean" },
+        "drift_status": {
+          "type": "string",
+          "enum": ["unknown", "ok", "drifted", "network_error", "skipped_deprecated"]
+        },
+        "primary_media_type": { "type": ["string", "null"] },
+        "temporal_start": { "type": ["string", "null"] },
+        "temporal_end": { "type": ["string", "null"] },
+        "periodicity": { "type": ["string", "null"] },
+        "bbox_west": { "type": ["number", "null"] },
+        "bbox_south": { "type": ["number", "null"] },
+        "bbox_east": { "type": ["number", "null"] },
+        "bbox_north": { "type": ["number", "null"] },
+        "tags_pipe": { "type": "string" },
+        "doc_pack": { "type": "string", "minLength": 1 },
+        "preview_pack": { "type": ["string", "null"] }
+      },
+      "required": [
+        "node_key",
+        "bundle_slug",
+        "concept_id",
+        "rel_path",
+        "title",
+        "summary",
+        "okf_type",
+        "odkn_category",
+        "status",
+        "effective_tlp",
+        "access_rights",
+        "access_tier_hint",
+        "access_kinds_pipe",
+        "auth_schemes_pipe",
+        "has_odrl_policy",
+        "allow_external_llm_context",
+        "trust_tier",
+        "crypto_tier",
+        "crypto_verified",
+        "origin_verified",
+        "primary_signer_role",
+        "primary_signer_subject",
+        "is_stale",
+        "drift_status",
+        "primary_media_type",
+        "temporal_start",
+        "temporal_end",
+        "periodicity",
+        "bbox_west",
+        "bbox_south",
+        "bbox_east",
+        "bbox_north",
+        "tags_pipe",
+        "doc_pack",
+        "preview_pack"
+      ],
+      "additionalProperties": false
+    },
+    "catalogEdgeRow": {
+      "type": "object",
+      "properties": {
+        "edge_id": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "source_node_key": { "type": "string", "minLength": 3 },
+        "edge_kind": {
+          "type": "string",
+          "enum": [
+            "relation",
+            "lineage",
+            "in_series",
+            "variable_binding",
+            "rule_ref",
+            "markdown_link",
+            "source",
+            "superseded_by"
+          ]
+        },
+        "predicate": { "type": "string", "minLength": 1 },
+        "target_kind": {
+          "type": "string",
+          "enum": ["internal", "sibling_bundle", "external_iri"]
+        },
+        "target_node_key": { "type": ["string", "null"] },
+        "target_iri": { "type": ["string", "null"] },
+        "target_label": { "type": ["string", "null"] }
+      },
+      "required": [
+        "edge_id",
+        "bundle_slug",
+        "source_node_key",
+        "edge_kind",
+        "predicate",
+        "target_kind",
+        "target_node_key",
+        "target_iri",
+        "target_label"
+      ],
+      "additionalProperties": false
+    },
+    "catalogVariableRow": {
+      "type": "object",
+      "properties": {
+        "variable_row_key": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "owner_node_key": { "type": "string", "minLength": 3 },
+        "owner_concept_id": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "minLength": 1 },
+        "contract_standard": { "type": "string", "minLength": 1 },
+        "resource_name": { "type": "string" },
+        "field_name": { "type": "string", "minLength": 1 },
+        "field_type": { "type": "string" },
+        "required": { "type": "boolean" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "variable_node_key": { "type": ["string", "null"] },
+        "classification_node_key": { "type": ["string", "null"] },
+        "effective_tlp": { "type": "string", "enum": ["TLP:CLEAR", "TLP:GREEN"] }
+      },
+      "required": [
+        "variable_row_key",
+        "bundle_slug",
+        "owner_node_key",
+        "owner_concept_id",
+        "contract_path",
+        "contract_standard",
+        "resource_name",
+        "field_name",
+        "field_type",
+        "required",
+        "title",
+        "description",
+        "variable_node_key",
+        "classification_node_key",
+        "effective_tlp"
+      ],
+      "additionalProperties": false
+    },
+    "sanitizedGovernanceHint": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string" },
+        "concept_id": { "type": "string" },
+        "authoritative": { "type": "boolean", "const": false },
+        "access_tier_hint": { "type": "string", "enum": ["L0", "L1", "L2", "L3"] },
+        "client_guardrails": {
+          "type": "object",
+          "properties": {
+            "allow_external_llm_context": { "type": "boolean" }
+          },
+          "required": ["allow_external_llm_context"],
+          "additionalProperties": false
+        },
+        "enforcement": {
+          "type": ["object", "null"],
+          "properties": {
+            "pdp_uri": { "type": "string" },
+            "auth_schemes": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "challenge_contract": { "type": "string" }
+          },
+          "required": ["pdp_uri", "auth_schemes", "challenge_contract"],
+          "additionalProperties": false
+        },
+        "has_odrl_policy": { "type": "boolean" },
+        "odrl_policy_sha256": {
+          "anyOf": [
+            { "$ref": "#/$defs/sha256" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "concept_id",
+        "authoritative",
+        "access_tier_hint",
+        "client_guardrails",
+        "enforcement",
+        "has_odrl_policy",
+        "odrl_policy_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "sanitizedAccessDescriptor": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "type": "string" },
+        "concept_id": { "type": "string" },
+        "resources": {
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      },
+      "required": ["schema_version", "concept_id", "resources"],
+      "additionalProperties": false
+    },
+    "codeBlockItem": {
+      "type": "object",
+      "properties": {
+        "lang": { "type": "string", "minLength": 1 },
+        "ordinal": { "type": "integer", "minimum": 0 },
+        "code": { "type": "string" }
+      },
+      "required": ["lang", "ordinal", "code"],
+      "additionalProperties": false
+    },
+    "inlineCrosswalkWarning": {
+      "type": "object",
+      "properties": {
+        "crosswalk_node_key": { "type": "string", "minLength": 3 },
+        "title": { "type": "string" },
+        "classification_node_key": { "type": ["string", "null"] },
+        "non_bijective_cardinalities": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "valid_from": { "type": ["string", "null"] },
+        "valid_to": { "type": ["string", "null"] }
+      },
+      "required": [
+        "crosswalk_node_key",
+        "title",
+        "classification_node_key",
+        "non_bijective_cardinalities",
+        "valid_from",
+        "valid_to"
+      ],
+      "additionalProperties": false
+    },
+    "inlineRuleRef": {
+      "type": "object",
+      "properties": {
+        "rule_node_key": { "type": "string", "minLength": 3 },
+        "title": { "type": "string" }
+      },
+      "required": ["rule_node_key", "title"],
+      "additionalProperties": false
+    },
+    "docItem": {
+      "type": "object",
+      "properties": {
+        "node_key": { "type": "string", "minLength": 3 },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "concept_id": { "type": "string", "minLength": 1 },
+        "markdown_body": { "type": "string" },
+        "labels": { "type": "object" },
+        "distributions": { "type": "array", "items": { "type": "object" } },
+        "contracts": { "type": "array", "items": { "type": "object" } },
+        "access_descriptor": {
+          "anyOf": [
+            { "$ref": "#/$defs/sanitizedAccessDescriptor" },
+            { "type": "null" }
+          ]
+        },
+        "governance_hint": {
+          "anyOf": [
+            { "$ref": "#/$defs/sanitizedGovernanceHint" },
+            { "type": "null" }
+          ]
+        },
+        "observed_profile": { "type": ["object", "null"] },
+        "synthesized_schema_markdown": { "type": "string" },
+        "extensions": { "type": "object" },
+        "code_blocks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/codeBlockItem" }
+        },
+        "computation": { "type": ["object", "null"] },
+        "attributions": { "type": "array", "items": { "type": "object" } },
+        "inline_variables": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/catalogVariableRow" }
+        },
+        "inline_crosswalk_warnings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/inlineCrosswalkWarning" }
+        },
+        "inline_rules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/inlineRuleRef" }
+        }
+      },
+      "required": [
+        "node_key",
+        "bundle_slug",
+        "concept_id",
+        "markdown_body",
+        "labels",
+        "distributions",
+        "contracts",
+        "access_descriptor",
+        "governance_hint",
+        "observed_profile",
+        "synthesized_schema_markdown",
+        "extensions",
+        "code_blocks",
+        "computation",
+        "attributions",
+        "inline_variables",
+        "inline_crosswalk_warnings",
+        "inline_rules"
+      ],
+      "additionalProperties": false
+    },
+    "docPack": {
+      "type": "object",
+      "properties": {
+        "pack_kind": { "type": "string", "const": "docs" },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "items": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/docItem" }
+        }
+      },
+      "required": ["pack_kind", "bundle_slug", "items"],
+      "additionalProperties": false
+    },
+    "previewColumn": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "logical_type": {
+          "type": "string",
+          "enum": ["string", "integer", "number", "boolean", "date", "datetime"]
+        }
+      },
+      "required": ["name", "logical_type"],
+      "additionalProperties": false
+    },
+    "previewItem": {
+      "type": "object",
+      "properties": {
+        "node_key": { "type": "string", "minLength": 3 },
+        "distribution_path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "columns": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/previewColumn" }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "rows_sampled": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" }
+      },
+      "required": [
+        "node_key",
+        "distribution_path",
+        "sha256",
+        "columns",
+        "rows",
+        "rows_sampled",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "previewPack": {
+      "type": "object",
+      "properties": {
+        "pack_kind": { "type": "string", "const": "previews" },
+        "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+        "items": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/previewItem" }
+        }
+      },
+      "required": ["pack_kind", "bundle_slug", "items"],
+      "additionalProperties": false
+    },
+    "wellKnownOdkn": {
+      "type": "object",
+      "properties": {
+        "catalog_format_version": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "okf_schema_version": { "type": "string", "const": "0.3" },
+        "generated_at": { "$ref": "#/$defs/rfc3339Utc" },
+        "exported_tlp_ceiling": { "type": "string", "enum": ["TLP:CLEAR", "TLP:GREEN"] },
+        "bundles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bundle_slug": { "$ref": "#/$defs/bundleSlug" },
+              "bundle_id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string" }
+            },
+            "required": ["bundle_slug", "bundle_id", "title"],
+            "additionalProperties": false
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "properties": {
+            "catalog_manifest": { "type": "string", "minLength": 1 },
+            "catalog_jsonld": { "type": "string", "minLength": 1 },
+            "llms_txt": { "type": "string", "minLength": 1 },
+            "llms_full_txt": { "type": "string", "minLength": 1 }
+          },
+          "required": [
+            "catalog_manifest",
+            "catalog_jsonld",
+            "llms_txt",
+            "llms_full_txt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "catalog_format_version",
+        "okf_schema_version",
+        "generated_at",
+        "exported_tlp_ceiling",
+        "bundles",
+        "endpoints"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

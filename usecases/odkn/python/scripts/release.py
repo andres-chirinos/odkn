@@ -73,8 +73,8 @@ def audit_built_distributions(dist_dir: Path, expected_version: str) -> dict[str
         if "odkn/py.typed" not in names:
             raise ValueError(f"Wheel {whl_path.name} missing PEP 561 marker odkn/py.typed")
         schema_entries = [n for n in names if n.startswith("odkn/_schemas/") and n.endswith(".schema.json")]
-        if len(schema_entries) != 10:
-            raise ValueError(f"Wheel {whl_path.name} expected 10 bundled JSON schemas, found {len(schema_entries)}")
+        if len(schema_entries) != 11:
+            raise ValueError(f"Wheel {whl_path.name} expected 11 bundled JSON schemas, found {len(schema_entries)}")
         leaked = [n for n in names if n.startswith(("tests/", "scripts/", ".venv/", ".worktrees/"))]
         if leaked:
             raise ValueError(f"Wheel {whl_path.name} leaked non-package files: {leaked[:5]}")

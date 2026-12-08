@@ -9,6 +9,7 @@ from typing import Any, BinaryIO, Literal
 
 ODKN_VERSION = "0.5.0"
 SCHEMA_VERSION = "0.3"
+CATALOG_FORMAT_VERSION = "1.0.0"
 DESCRIPTION_MAX_CHARS = 160
 
 
@@ -119,13 +120,68 @@ class ContractParseError(ValueError):
     """Raised when a data or service contract exceeds safety bounds or fails strict parsing."""
 
 
+class CatalogExportError(ValueError):
+    """Raised when `odkn catalog export` aborts fail-closed due to bundle integrity or policy violations."""
+
+    def __init__(self, message: str, findings: tuple[Finding, ...] = ()) -> None:
+        super().__init__(message)
+        self.findings: tuple[Finding, ...] = tuple(findings)
+
+
+@dataclass
+class CatalogExportOptions:
+    """Pure options controlling offline static catalog compilation."""
+
+    min_trust: str = "discovery"
+    max_tlp: str = "TLP:CLEAR"
+    acknowledge_static_exposure: bool = False
+    max_preview_rows: int = 50
+    emit_csv: bool = False
+    allow_empty: bool = False
+    bundle_slugs: tuple[str, ...] = ()
+    now: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogExportReport:
+    """Out-of-tree operator report emitted by `odkn catalog export` (never written inside `-o`)."""
+
+    catalog_format_version: str
+    generated_at: str
+    output_dir: str
+    manifest_sha256: str
+    bundles_processed: int
+    exported_concepts: int
+    omitted_tlp: int
+    omitted_min_trust: int
+    metadata_only_restricted_tier_concepts: int
+    previews_omitted_personal_data: int
+    pii_warnings: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "catalog_format_version": self.catalog_format_version,
+            "generated_at": self.generated_at,
+            "output_dir": self.output_dir,
+            "manifest_sha256": self.manifest_sha256,
+            "bundles_processed": self.bundles_processed,
+            "exported_concepts": self.exported_concepts,
+            "omitted_tlp": self.omitted_tlp,
+            "omitted_min_trust": self.omitted_min_trust,
+            "metadata_only_restricted_tier_concepts": self.metadata_only_restricted_tier_concepts,
+            "previews_omitted_personal_data": self.previews_omitted_personal_data,
+            "pii_warnings": list(self.pii_warnings),
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class BoundedStream:
-    """Context-managed bounded binary stream carrying full file size and truncation flag."""
+    """Context-managed bounded binary stream carrying full file size, truncation flag, and optional full SHA-256."""
 
     stream: BinaryIO
     total_size: int
     truncated: bool
+    full_sha256: str | None = None
 
     def __enter__(self) -> BoundedStream:
         return self
@@ -353,6 +409,8 @@ class VerifiedConceptView:
     allow_external_llm_context: bool = True
     verified_hashes: dict[str, str] = field(default_factory=dict)
     resolved_local_paths: dict[str, str] = field(default_factory=dict)
+    primary_signer_role: str | None = None
+    primary_signer_subject: str | None = None
 
     @property
     def allow_external_llm(self) -> bool:
@@ -373,6 +431,7 @@ class BundleVerifyResult:
     snapshot_invalid: bool = False
     has_unreadable_concepts: bool = False
     oversize_paths: set[str] = field(default_factory=set)
+    concept_attestation_roles: dict[str, dict[tuple[str, str], str]] = field(default_factory=dict)
 
 
 @dataclass
