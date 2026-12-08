@@ -357,3 +357,234 @@ def test_cli_operational_subcommands_and_python_m_odkn(
     )
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == []
+
+
+def test_cli_catalog_export_multi_bundle_reproducibility_dataspace_and_exit_codes(
+    tmp_path: Path,
+    samples_dir: Path,
+) -> None:
+    import hashlib
+
+    sample_lapaz = samples_dir / "lapaz_movilidad"
+    sample_presupuesto = samples_dir / "presupuesto_longitudinal"
+
+    runner = CliRunner()
+    out1 = tmp_path / "out1"
+    out2 = tmp_path / "out2"
+    audit_out = tmp_path / "audit.json"
+    state_dir = tmp_path / "state"
+
+    # 1. Multi-bundle reproducible export with --now vs SOURCE_DATE_EPOCH
+    res1 = runner.invoke(
+        cli_main,
+        [
+            "catalog",
+            "export",
+            str(sample_lapaz),
+            str(sample_presupuesto),
+            "--no-default-trust-config",
+            "--now",
+            "2026-12-07T00:00:00Z",
+            "--emit-csv",
+            "--state-dir",
+            str(state_dir),
+            "--audit-report",
+            str(audit_out),
+            "--json",
+            "-o",
+            str(out1),
+        ],
+    )
+    assert res1.exit_code == 0, res1.output
+    rep1 = json.loads(res1.output)
+    assert rep1["catalog_format_version"] == "1.0.0"
+    assert rep1["bundles_processed"] == 2
+    assert rep1["exported_concepts"] >= 8
+    assert audit_out.is_file() and json.loads(audit_out.read_text(encoding="utf-8")) == rep1
+
+    # Re-run with SOURCE_DATE_EPOCH (1796601600 == 2026-12-07T00:00:00Z) and same persistent --state-dir
+    res2 = runner.invoke(
+        cli_main,
+        [
+            "catalog",
+            "export",
+            str(sample_lapaz),
+            str(sample_presupuesto),
+            "--no-default-trust-config",
+            "--emit-csv",
+            "--state-dir",
+            str(state_dir),
+            "-o",
+            str(out2),
+        ],
+        env={"SOURCE_DATE_EPOCH": "1796601600"},
+    )
+    assert res2.exit_code == 0, res2.output
+
+    def _dir_digests(root: Path) -> dict[str, str]:
+        return {
+            p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*"))
+            if p.is_file()
+        }
+
+    assert _dir_digests(out1) == _dir_digests(out2)
+
+    # 2. Boundary errors (exit = 2): --audit-report inside -o, bad --max-preview-rows, bad --max-tlp
+    assert (
+        runner.invoke(
+            cli_main,
+            [
+                "catalog",
+                "export",
+                str(sample_lapaz),
+                "--no-default-trust-config",
+                "--audit-report",
+                str(out1 / "inside.json"),
+                "-o",
+                str(out1),
+            ],
+        ).exit_code
+        == 2
+    )
+    for bad_rows in ("-1", "201"):
+        assert (
+            runner.invoke(
+                cli_main,
+                [
+                    "catalog",
+                    "export",
+                    str(sample_lapaz),
+                    "--no-default-trust-config",
+                    "--max-preview-rows",
+                    bad_rows,
+                    "-o",
+                    str(tmp_path / f"bad_{bad_rows}"),
+                ],
+            ).exit_code
+            == 2
+        )
+    # --max-preview-rows 0 disables previews
+    out_noprev = tmp_path / "noprev"
+    r_np = runner.invoke(
+        cli_main,
+        [
+            "catalog",
+            "export",
+            str(sample_presupuesto),
+            "--no-default-trust-config",
+            "--max-preview-rows",
+            "0",
+            "-o",
+            str(out_noprev),
+        ],
+    )
+    assert r_np.exit_code == 0
+    assert json.loads((out_noprev / "catalog_manifest.json").read_text(encoding="utf-8"))["packs"]["previews"] == []
+
+    # 3. Empty bundle: exit 1 by default (with --json error payload), exit 0 with --allow-empty
+    empty_b = tmp_path / "empty_bundle"
+    empty_b.mkdir()
+    (empty_b / "index.md").write_text('---\nokf_version: "0.3"\ntitle: Empty\n---\n', encoding="utf-8")
+    r_empty_fail = runner.invoke(
+        cli_main,
+        ["catalog", "export", str(empty_b), "--no-default-trust-config", "--json", "-o", str(tmp_path / "e1")],
+    )
+    assert r_empty_fail.exit_code == 1
+    assert json.loads(r_empty_fail.output)["ok"] is False
+    r_empty_ok = runner.invoke(
+        cli_main,
+        ["catalog", "export", str(empty_b), "--no-default-trust-config", "--allow-empty", "-o", str(tmp_path / "e2")],
+    )
+    assert r_empty_ok.exit_code == 0
+
+    # 4. End-to-end TLP:GREEN + L2 Dataspace fixture (with & without --acknowledge-static-exposure)
+    ds_b = tmp_path / "dataspace_bundle"
+    (ds_b / "datasets").mkdir(parents=True)
+    (ds_b / ".odkn" / "policy" / "datasets").mkdir(parents=True)
+    (ds_b / ".odkn" / "access" / "datasets").mkdir(parents=True)
+    (ds_b / "index.md").write_text(
+        '---\nokf_version: "0.3"\ntitle: Dataspace\nx-odkn:\n  tlp_ceiling: "TLP:GREEN"\n---\n',
+        encoding="utf-8",
+    )
+    (ds_b / "datasets" / "reg.md").write_text(
+        '---\ntype: Dataset\ntitle: Regulated L2\nstatus: active\ntags:\n  - "TLP:GREEN"\n---\nMetadata only.\n',
+        encoding="utf-8",
+    )
+    (ds_b / ".odkn" / "policy" / "datasets" / "reg.policy.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "0.3",
+                "concept_id": "datasets/reg",
+                "authoritative": False,
+                "access_tier_hint": "L2",
+                "client_guardrails": {"allow_external_llm_context": False, "has_personal_data": True},
+                "enforcement": {
+                    "pdp_uri": "https://pdp.intranet.org",
+                    "auth_schemes": ["edc-dsp-2025-1"],
+                    "challenge_contract": "rfc9110-401-rfc6585-428-rfc9457",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ds_b / ".odkn" / "access" / "datasets" / "reg.access.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "0.3",
+                "concept_id": "datasets/reg",
+                "resources": [
+                    {
+                        "id": "r0",
+                        "access_kind": "server-sql",
+                        "protocol": "arrow-flight-sql",
+                        "endpoint_uri": "https://sql.intranet.org",
+                        "dialect": "duckdb",
+                        "connector_id": "arrow-flight-sql",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        runner.invoke(
+            cli_main,
+            ["catalog", "export", str(ds_b), "--max-tlp", "TLP:GREEN", "--no-default-trust-config", "-o", str(tmp_path / "ds0")],
+        ).exit_code
+        == 2
+    )
+    ds_out = tmp_path / "ds_out"
+    r_ds = runner.invoke(
+        cli_main,
+        [
+            "catalog",
+            "export",
+            str(ds_b),
+            "--max-tlp",
+            "TLP:GREEN",
+            "--acknowledge-static-exposure",
+            "--no-default-trust-config",
+            "--now",
+            "2026-12-07T00:00:00Z",
+            "-o",
+            str(ds_out),
+        ],
+    )
+    assert r_ds.exit_code == 0, r_ds.output
+    manifest_ds = json.loads((ds_out / "catalog_manifest.json").read_text(encoding="utf-8"))
+    assert manifest_ds["exported_tlp_ceiling"] == "TLP:GREEN"
+    node_ds = json.loads((ds_out / "tables" / "catalog_nodes.ndjson").read_text(encoding="utf-8").splitlines()[0])
+    assert node_ds["access_tier_hint"] == "L2"
+    assert node_ds["access_rights"] == "NON_PUBLIC"
+    assert node_ds["access_kinds_pipe"] == "server-sql"
+    assert node_ds["auth_schemes_pipe"] == "edc-dsp-2025-1"
+    assert node_ds["preview_pack"] is None
+    jsonld_ds = json.loads((ds_out / "discovery" / "catalog.jsonld").read_text(encoding="utf-8"))
+    assert jsonld_ds["@context"]["dcat"] == "http://www.w3.org/ns/dcat#"
+    assert (
+        jsonld_ds["dcat:dataset"][0]["dct:accessRights"]["@id"]
+        == "http://publications.europa.eu/resource/authority/access-right/NON_PUBLIC"
+    )
+    assert "Regulated L2" not in (ds_out / "discovery" / "llms.txt").read_text(encoding="utf-8")

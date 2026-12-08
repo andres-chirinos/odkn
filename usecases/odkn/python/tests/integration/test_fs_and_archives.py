@@ -275,3 +275,133 @@ def test_csv_profiler_streaming_naive_timestamps_and_git_probe(tmp_path: Path) -
         if commit_res.returncode == 0:
             git_sha = resolve_git_main_sha(git_dir)
             assert len(git_sha) in (40, 64)
+
+
+def test_bounded_stream_full_sha256_staging_rollback_and_archive_catalog_export(
+    tmp_path: Path,
+    samples_dir: Path,
+) -> None:
+    import hashlib
+    import json
+    import zipfile
+
+    from odkn import export_catalog_dirs, pack_bundle_tar_gz
+    from odkn.adapters.fs_bundle import stage_and_replace_export_dir
+    from odkn.adapters.jsonschema_validator import load_def_validator, load_default_validator
+
+    # 1. Single-pass <= 256 KiB bounded stream full SHA-256 on a > 300 KiB CSV
+    big_dir = tmp_path / "big_bundle"
+    big_dir.mkdir()
+    big_csv_bytes = b"id,val\n" + (b"1000,abcdef0123456789\n" * 17_000)
+    assert len(big_csv_bytes) > 300 * 1024
+    (big_dir / "big.csv").write_bytes(big_csv_bytes)
+    expected_big_sha = hashlib.sha256(big_csv_bytes).hexdigest()
+
+    bfs_big = BundleFS(root_dir=big_dir)
+    with bfs_big.open_bounded_stream("big.csv", max_bytes=256 * 1024, compute_full_sha256=True) as bs:
+        buf = bs.stream.read()
+        assert len(buf) == 256 * 1024
+        assert bs.truncated is True
+        assert bs.total_size == len(big_csv_bytes)
+        assert bs.full_sha256 == expected_big_sha
+
+    # 2. stage_and_replace_export_dir boundary guards, two-phase replace, and rollback
+    parent_src = tmp_path / "src_parent"
+    bundle_src = parent_src / "my_bundle"
+    bundle_src.mkdir(parents=True)
+    (bundle_src / "index.md").write_text('---\nokf_version: "0.3"\ntitle: S\n---\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="filesystem root"):
+        with stage_and_replace_export_dir(Path("/"), [bundle_src]):
+            pass
+    with pytest.raises(ValueError, match="must not equal"):
+        with stage_and_replace_export_dir(bundle_src, [bundle_src]):
+            pass
+    with pytest.raises(ValueError, match="must not be nested inside"):
+        with stage_and_replace_export_dir(bundle_src / "out", [bundle_src]):
+            pass
+    with pytest.raises(ValueError, match="must not be an ancestor"):
+        with stage_and_replace_export_dir(parent_src, [bundle_src]):
+            pass
+
+    sym_out = tmp_path / "sym_out"
+    real_target = tmp_path / "real_target"
+    real_target.mkdir()
+    sym_out.symlink_to(real_target)
+    with pytest.raises(ValueError, match="symlink"):
+        with stage_and_replace_export_dir(sym_out, [bundle_src]):
+            pass
+
+    out_dir = tmp_path / "catalog_out"
+    with stage_and_replace_export_dir(out_dir, [bundle_src]) as w:
+        w.write_text_atomic("v1.txt", "first")
+    assert (out_dir / "v1.txt").read_text(encoding="utf-8") == "first"
+
+    # Rollback on exception leaves prior v1.txt intact
+    with pytest.raises(RuntimeError, match="boom"):
+        with stage_and_replace_export_dir(out_dir, [bundle_src]) as w:
+            w.write_text_atomic("v2.txt", "partial")
+            raise RuntimeError("boom")
+    assert (out_dir / "v1.txt").read_text(encoding="utf-8") == "first"
+    assert not (out_dir / "v2.txt").exists()
+
+    # Two-phase replacement swaps out stale files cleanly
+    with stage_and_replace_export_dir(out_dir, [bundle_src]) as w:
+        w.write_text_atomic("v2.txt", "second")
+    assert not (out_dir / "v1.txt").exists()
+    assert (out_dir / "v2.txt").read_text(encoding="utf-8") == "second"
+
+    # 3. Stale-file deletion when a concept is elevated from TLP:CLEAR to TLP:AMBER
+    elev_bundle = tmp_path / "elev_bundle"
+    (elev_bundle / "datasets").mkdir(parents=True)
+    (elev_bundle / "index.md").write_text(
+        '---\nokf_version: "0.3"\ntitle: Elev\nx-odkn:\n  tlp_ceiling: "TLP:AMBER"\n---\n', encoding="utf-8"
+    )
+    (elev_bundle / "datasets" / "keep.md").write_text(
+        '---\ntype: Dataset\ntitle: Keep\nstatus: active\ntags: ["TLP:CLEAR"]\n---\nKeep.\n', encoding="utf-8"
+    )
+    (elev_bundle / "datasets" / "toggle.md").write_text(
+        '---\ntype: Dataset\ntitle: Toggle\nstatus: active\ntags: ["TLP:CLEAR"]\n---\nPublic first.\n', encoding="utf-8"
+    )
+    elev_out = tmp_path / "elev_out"
+    r1 = export_catalog_dirs(
+        elev_bundle, elev_out, allow_default_paths=False, now="2026-12-07T00:00:00Z"
+    )
+    assert r1.exported_concepts == 2
+
+    (elev_bundle / "datasets" / "toggle.md").write_text(
+        '---\ntype: Dataset\ntitle: Toggle\nstatus: active\ntags: ["TLP:AMBER"]\n---\nNow restricted.\n', encoding="utf-8"
+    )
+    r2 = export_catalog_dirs(
+        elev_bundle, elev_out, allow_default_paths=False, now="2026-12-07T00:00:00Z"
+    )
+    assert r2.exported_concepts == 1 and r2.omitted_tlp == 1
+    assert "toggle" not in (elev_out / "tables" / "catalog_nodes.ndjson").read_text(encoding="utf-8")
+
+    # 4. Direct .tar.gz and .zip archive export + real Draft 2020-12 schema validation of manifest, nodes, and docs
+    sample_lp = samples_dir / "lapaz_movilidad"
+    tar_path = pack_bundle_tar_gz(sample_lp, tmp_path / "lapaz.tar.gz")
+    tar_sha_before = hashlib.sha256(tar_path.read_bytes()).hexdigest()
+    tar_out = tmp_path / "tar_out"
+    export_catalog_dirs(tar_path, tar_out, allow_default_paths=False, now="2026-12-07T00:00:00Z")
+    assert hashlib.sha256(tar_path.read_bytes()).hexdigest() == tar_sha_before
+
+    zip_path = tmp_path / "lapaz.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fpath in sorted(sample_lp.rglob("*")):
+            if fpath.is_file() and ".git" not in fpath.parts:
+                zf.write(fpath, fpath.relative_to(sample_lp).as_posix())
+    zip_out = tmp_path / "zip_out"
+    export_catalog_dirs(zip_path, zip_out, allow_default_paths=False, now="2026-12-07T00:00:00Z")
+
+    manifest_v = load_default_validator("odkn-catalog-export")
+    node_v = load_def_validator("odkn-catalog-export", "catalogNodeRow")
+    doc_v = load_def_validator("odkn-catalog-export", "docItem")
+    manifest_obj = json.loads((zip_out / "catalog_manifest.json").read_text(encoding="utf-8"))
+    assert list(manifest_v.iter_errors(manifest_obj)) == []
+    for line in (zip_out / "tables" / "catalog_nodes.ndjson").read_text(encoding="utf-8").splitlines():
+        assert list(node_v.iter_errors(json.loads(line))) == []
+    for pack_meta in manifest_obj["packs"]["docs"]:
+        pack_obj = json.loads((zip_out / pack_meta["path"]).read_text(encoding="utf-8"))
+        for doc_obj in pack_obj["items"].values():
+            assert list(doc_v.iter_errors(doc_obj)) == []
