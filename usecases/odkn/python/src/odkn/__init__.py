@@ -6,6 +6,7 @@ import logging as _logging
 
 from ._wiring import (
     BundleVerifier,
+    export_catalog_dirs,
     generate_manifest,
     load_node_trust_config,
     pack_bundle_tar_gz,
@@ -29,6 +30,7 @@ from .adapters.fs_bundle import BundleFS, open_bundle
 from .adapters.provider_registry import ProviderRegistry
 from .adapters.yaml_parser import parse_document
 from .domain.models import (
+    CATALOG_FORMAT_VERSION,
     ODKN_VERSION,
     ROLE_BUNDLE_MAINTAINER,
     ROLE_CLI_EXECUTOR_SIGNER,
@@ -42,6 +44,9 @@ from .domain.models import (
     AttributionResult,
     BundleSizeLimitError,
     BundleVerifyResult,
+    CatalogExportError,
+    CatalogExportOptions,
+    CatalogExportReport,
     ConceptEntry,
     ContractField,
     ContractParseError,
@@ -113,6 +118,10 @@ __all__ = [
     "BundleSizeLimitError",
     "BundleVerifier",
     "BundleVerifyResult",
+    "CATALOG_FORMAT_VERSION",
+    "CatalogExportError",
+    "CatalogExportOptions",
+    "CatalogExportReport",
     "ConceptEntry",
     "ConceptId",
     "ContractAdapterRegistry",
@@ -167,6 +176,7 @@ __all__ = [
     "WrapperProvenance",
     "default_contract_registry",
     "default_profiler_registry",
+    "export_catalog_dirs",
     "extract_bundle_tlp_ceiling",
     "extract_tlp_tags",
     "generate_manifest",

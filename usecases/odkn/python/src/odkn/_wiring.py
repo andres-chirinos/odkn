@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +22,7 @@ from .adapters.fs_bundle import (
     BundleFS,
     open_bundle,
     pack_archive_tar_gz,
+    stage_and_replace_export_dir,
     write_host_file_atomic,
 )
 from .adapters.git_probe import GitSubprocessRevisionProbe
@@ -37,6 +40,7 @@ from .adapters.yaml_parser import (
     parse_document,
 )
 from .application.bundle_verifier import BundleVerifierCore
+from .application.catalog_export import export_catalog_workflow
 from .application.crosswalk_service import (
     iter_local_csv_distributions_workflow,
     validate_crosswalk_csv_workflow,
@@ -73,6 +77,8 @@ from .domain.models import (
     ATTESTATION_ROLE_CURATOR,
     ATTESTATION_ROLE_CUSTODIAN,
     BundleVerifyResult,
+    CatalogExportOptions,
+    CatalogExportReport,
     ConceptEntry,
     ContractField,
     Finding,
@@ -92,7 +98,7 @@ from .domain.ports import (
     VerificationProvider,
     VerifyOptions,
 )
-from .domain.value_objects import SecurityClassification
+from .domain.value_objects import SecurityClassification, Timestamp
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -546,6 +552,123 @@ def harvest_bundle_trust_keys(bundle_path: str | Path) -> tuple[list[str], set[s
     return harvest_bundle_trust_keys_workflow(bfs)
 
 
+def resolve_export_clock(
+    now_arg: str | datetime | None = None,
+    env: Mapping[str, str] | None = None,
+) -> datetime:
+    """Resolve deterministic export clock: explicit now/--now -> $SOURCE_DATE_EPOCH -> UTC."""
+    if isinstance(now_arg, datetime):
+        if now_arg.tzinfo is None:
+            raise ValueError("now datetime must be timezone-aware (UTC)")
+        return now_arg.astimezone(UTC)
+    if isinstance(now_arg, str) and now_arg.strip():
+        return Timestamp.parse(now_arg.strip(), allow_naive_utc=False).dt
+    source_env = env if env is not None else os.environ
+    raw_epoch = source_env.get("SOURCE_DATE_EPOCH")
+    if raw_epoch is not None and raw_epoch != "":
+        s_epoch = raw_epoch.strip()
+        if not s_epoch.lstrip("-").isdigit():
+            raise ValueError(f"invalid SOURCE_DATE_EPOCH {raw_epoch!r}; expected integer epoch seconds")
+        return datetime.fromtimestamp(int(s_epoch), tz=UTC)
+    return datetime.now(UTC)
+
+
+def export_catalog_dirs(
+    bundles: str | Path | ReadableBundlePort | Sequence[str | Path | ReadableBundlePort],
+    output_dir: str | Path,
+    *,
+    bundle_slugs: Sequence[str] | None = None,
+    min_trust: str = "discovery",
+    max_tlp: str = "TLP:CLEAR",
+    acknowledge_static_exposure: bool = False,
+    max_preview_rows: int = 50,
+    emit_csv: bool = False,
+    allow_empty: bool = False,
+    node_config: NodeTrustConfig | None = None,
+    providers: ProviderLookupPort | Mapping[str, VerificationProvider] | None = None,
+    state_dir: str | Path | None = None,
+    allow_default_paths: bool = True,
+    audit_report_path: str | Path | None = None,
+    now: str | datetime | None = None,
+) -> CatalogExportReport:
+    """Wire default adapters and compile 1..N ODKN bundles into a staged static catalog directory."""
+    if isinstance(bundles, (str, Path)) or isinstance(bundles, ReadableBundlePort):
+        raw_list: list[str | Path | ReadableBundlePort] = [bundles]
+    else:
+        raw_list = list(bundles)
+
+    out_path = Path(output_dir)
+    if out_path.is_symlink():
+        raise ValueError(f"output_dir must not be a symlink: {output_dir!r}")
+    resolved_out = out_path.resolve()
+
+    if audit_report_path is not None:
+        audit_p = Path(audit_report_path)
+        if audit_p.is_symlink():
+            raise ValueError(f"audit_report_path must not be a symlink: {audit_report_path!r}")
+        resolved_audit = audit_p.resolve()
+        if resolved_audit == resolved_out or resolved_out in resolved_audit.parents:
+            raise ValueError(f"audit_report_path {resolved_audit} must reside outside output_dir {resolved_out}")
+
+    resolved_now = resolve_export_clock(now)
+    cfg = (
+        node_config
+        if node_config is not None
+        else load_node_trust_config("", allow_default_paths=allow_default_paths)
+    )
+    provider_lookup = _ensure_provider_lookup(providers)
+    state_store = _ensure_state_store(state_dir)
+
+    opened_bundles: list[tuple[str, ReadableBundlePort]] = []
+    forbidden_roots: list[Path] = []
+    for item in raw_list:
+        if isinstance(item, ReadableBundlePort):
+            opened_bundles.append(("", item))
+        else:
+            p = Path(item)
+            forbidden_roots.append(p.resolve())
+            opened_bundles.append((str(p), open_bundle(p)))
+
+    opts = CatalogExportOptions(
+        min_trust=min_trust,
+        max_tlp=max_tlp,
+        acknowledge_static_exposure=acknowledge_static_exposure,
+        max_preview_rows=max_preview_rows,
+        emit_csv=emit_csv,
+        allow_empty=allow_empty,
+        bundle_slugs=tuple(bundle_slugs) if bundle_slugs else (),
+        now=resolved_now,
+    )
+
+    with stage_and_replace_export_dir(out_path, forbidden_roots) as writer:
+        report = export_catalog_workflow(
+            opened_bundles,
+            writer,
+            opts,
+            output_dir_label=str(resolved_out),
+            node_config=cfg,
+            parse_document_fn=parse_document,
+            parse_contract_fn=parse_contract_bytes,
+            fm_schema=make_schema_validator_fn(load_default_validator("odkn-frontmatter")),
+            access_schema=make_schema_validator_fn(load_default_validator("odkn-access-descriptor")),
+            policy_schema=make_schema_validator_fn(load_default_validator("odkn-governance-hint")),
+            manifest_schema=make_schema_validator_fn(load_default_validator("odkn-manifest")),
+            concept_drift_schema=make_schema_validator_fn(load_def_validator("odkn-drift", "conceptDrift")),
+            heartbeat_schema=make_schema_validator_fn(load_def_validator("odkn-drift", "runHeartbeat")),
+            observed_profile_schema=make_schema_validator_fn(load_def_validator("odkn-drift", "observedProfile")),
+            catalog_export_schema=make_schema_validator_fn(load_default_validator("odkn-catalog-export")),
+            contract_registry=default_contract_registry(),
+            provider_lookup=provider_lookup,
+            state_store=state_store,
+        )
+
+    if audit_report_path is not None:
+        audit_text = json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+        write_host_file_atomic(audit_report_path, audit_text, mode=0o644)
+
+    return report
+
+
 def write_trust_config_file(
     target_path: str | Path,
     doc: dict[str, Any],
@@ -604,6 +727,7 @@ __all__ = [
     "default_contract_registry",
     "ed25519_key_id",
     "ed25519_public_pem_to_kid",
+    "export_catalog_dirs",
     "extract_concept_contract_fields",
     "generate_manifest",
     "harvest_bundle_trust_keys",
@@ -613,6 +737,7 @@ __all__ = [
     "open_bundle",
     "pack_bundle_tar_gz",
     "profile_bundle_dir",
+    "resolve_export_clock",
     "resolve_variable_binding_for_contract",
     "sign_artifact_ed25519",
     "sign_bundle_layers",

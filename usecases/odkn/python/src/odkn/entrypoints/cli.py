@@ -1,4 +1,4 @@
-"""Click CLI driving entrypoint (`odkn validate|verify|sign|pack|trust|mcp|check-crosswalk|schema-index|profile`)."""
+"""Click CLI driving entrypoint (`odkn validate|verify|sign|pack|trust|mcp|check-crosswalk|schema-index|profile|catalog`)."""
 
 from __future__ import annotations
 
@@ -15,12 +15,14 @@ from .._wiring import (
     BundleVerifier,
     ed25519_key_id,
     ed25519_public_pem_to_kid,
+    export_catalog_dirs,
     harvest_bundle_trust_keys,
     load_ed25519_private_key_pem,
     load_node_trust_config,
     open_bundle,
     pack_bundle_tar_gz,
     profile_bundle_dir,
+    resolve_export_clock,
     sign_artifact_ed25519,
     sign_bundle_layers,
     sign_concept_ed25519,
@@ -41,7 +43,9 @@ from ..domain.models import (
     ROLE_CONCEPT_SIGNER,
     SEVERITY_ERROR,
     SEVERITY_WARNING,
+    CatalogExportError,
     ContractParseError,
+    MinTrustProfile,
     ValidationOptions,
     sort_findings,
 )
@@ -631,7 +635,112 @@ def profile_cmd(
         )
 
 
+@main.group("catalog")
+def catalog_group() -> None:
+    """Offline static catalog compilation commands."""
+
+
+@catalog_group.command("export")
+@click.argument("bundles", nargs=-1, required=True)
+@click.option("-o", "--output", "output_dir", required=True, help="Target static catalog export directory")
+@click.option("--bundle-slug", "bundle_slugs", multiple=True, help="Explicit bundle slug (repeatable, matches BUNDLES)")
+@click.option(
+    "--min-trust",
+    default=str(MinTrustProfile.DISCOVERY),
+    type=click.Choice([str(m) for m in MinTrustProfile], case_sensitive=True),
+    help="Minimum verification trust profile",
+)
+@click.option("--max-tlp", default="TLP:CLEAR", help="Maximum TLP ceiling to export (TLP:CLEAR or TLP:GREEN)")
+@click.option(
+    "--acknowledge-static-exposure",
+    is_flag=True,
+    help="Required when --max-tlp TLP:GREEN to confirm closed-intranet/Dataspace static hosting",
+)
+@click.option("--trust-config", default="", help="Path to operator NodeTrustConfig YAML")
+@click.option(
+    "--no-default-trust-config",
+    is_flag=True,
+    help="Ignore ~/.config/odkn/trust_providers.yaml for deterministic CI runs",
+)
+@click.option("--state-dir", default="", help="Anti-rollback snapshot state store directory")
+@click.option("--max-preview-rows", default=50, type=int, help="Maximum local CSV preview rows (0..200; 0 disables)")
+@click.option("--emit-csv", is_flag=True, help="Also emit Tier 1 tables/*.csv alongside tables/*.ndjson")
+@click.option("--now", "now_str", default="", help="Fixed UTC RFC3339 timestamp (fallback: $SOURCE_DATE_EPOCH, UTC)")
+@click.option("--allow-empty", is_flag=True, help="Exit 0 when 0 concepts are admitted")
+@click.option("--audit-report", "audit_report_path", default="", help="Out-of-tree operator audit JSON path")
+@click.option("--json", "as_json", is_flag=True, help="Emit structured JSON report or error payload to stdout")
+def catalog_export_cmd(
+    bundles: tuple[str, ...],
+    output_dir: str,
+    bundle_slugs: tuple[str, ...],
+    min_trust: str,
+    max_tlp: str,
+    acknowledge_static_exposure: bool,
+    trust_config: str,
+    no_default_trust_config: bool,
+    state_dir: str,
+    max_preview_rows: int,
+    emit_csv: bool,
+    now_str: str,
+    allow_empty: bool,
+    audit_report_path: str,
+    as_json: bool,
+) -> None:
+    """Compile 1..N ODKN bundles offline into a versioned static catalog export directory."""
+    try:
+        resolved_now = resolve_export_clock(now_str or None)
+        cfg = load_node_trust_config(trust_config, allow_default_paths=not no_default_trust_config)
+        report = export_catalog_dirs(
+            list(bundles),
+            output_dir,
+            bundle_slugs=bundle_slugs or None,
+            min_trust=min_trust,
+            max_tlp=max_tlp,
+            acknowledge_static_exposure=acknowledge_static_exposure,
+            max_preview_rows=max_preview_rows,
+            emit_csv=emit_csv,
+            allow_empty=allow_empty,
+            node_config=cfg,
+            state_dir=Path(state_dir) if state_dir else None,
+            allow_default_paths=not no_default_trust_config,
+            audit_report_path=audit_report_path or None,
+            now=resolved_now,
+        )
+    except CatalogExportError as exc:
+        if as_json:
+            click.echo(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": str(exc),
+                        "findings": [f.to_dict() for f in exc.findings],
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            click.echo(f"error: {exc}", err=True)
+            for f in exc.findings:
+                click.echo(f"  [{f.severity}] {f.code} ({f.path}): {f.message}", err=True)
+        sys.exit(1)
+    except (ValueError, FileNotFoundError) as exc:
+        click.echo(f"error: {exc}", err=True)
+        sys.exit(2)
+
+    if as_json:
+        click.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        click.echo(
+            f"exported {report.exported_concepts} concept(s) across {report.bundles_processed} bundle(s) "
+            f"to {report.output_dir} (omitted_tlp={report.omitted_tlp}, omitted_min_trust={report.omitted_min_trust})"
+        )
+        for warn in report.pii_warnings:
+            click.echo(f"warning: pii heuristic match in preview: {warn}", err=True)
+
+
 __all__ = [
+    "catalog_export_cmd",
+    "catalog_group",
     "check_crosswalk_cmd",
     "main",
     "mcp_group",

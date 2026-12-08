@@ -218,7 +218,7 @@ SHIM_MODULES_AND_SYMBOLS: dict[object, tuple[str, ...]] = {
 
 
 def test_all_fifteen_legacy_shims_preserve_164_symbols_with_zero_warnings_and_is_identity() -> None:
-    assert len(odkn.__all__) == 88
+    assert len(odkn.__all__) == 93
     assert len(SHIM_MODULES_AND_SYMBOLS) == 15
     assert sum(len(v) for v in SHIM_MODULES_AND_SYMBOLS.values()) == 164
 

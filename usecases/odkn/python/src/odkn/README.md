@@ -15,7 +15,7 @@ The package is structured as a **Hexagonal (Ports & Adapters)** + **Tactical Dom
 
 ## Interface
 
-- Public package exports (`__init__.py:__all__`, `88` symbols): `68` preserved v0.4.1 exports plus `6` Value Objects, `12` `StrEnum`s, `VerifiedConceptView`, and `BundleSizeLimitError`.
+- Public package exports (`__init__.py:__all__`, `93` symbols): `68` preserved v0.4.1 exports plus `6` Value Objects, `12` `StrEnum`s, `VerifiedConceptView`, `BundleSizeLimitError`, and `5` static catalog compiler exports (`CATALOG_FORMAT_VERSION`, `CatalogExportError`, `CatalogExportOptions`, `CatalogExportReport`, `export_catalog_dirs`).
 - Canonical extension & test-injection seams (prefer over monkeypatching legacy flat shims):
   - Custom cryptographic providers: pass `providers: ProviderLookupPort | Mapping[str, VerificationProvider]` to `ODKNClient`, `BundleVerifier`, `MCPServer`, or `VerifyOptions`.
   - Custom contract adapters / distribution profilers: register on `ContractAdapterRegistry` or `ProfilerRegistry`.
