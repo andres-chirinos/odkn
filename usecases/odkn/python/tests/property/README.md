@@ -12,6 +12,7 @@ Deterministic algebraic property-based test suites powered by **Hypothesis** ove
 - `test_prop_dsse_and_rollback.py`: DSSE PAE framing injectivity and `RuleBasedStateMachine` over monotonic anti-rollback snapshot state transitions.
 - `test_prop_shedding_and_truncation.py`: Progressive 16 KiB `observed_profile` shedding and 32 KiB MCP GFM row/profile truncation invariants.
 - `test_prop_tlp_and_findings.py`: `SecurityClassification.join()` semilattice laws (associative, commutative, idempotent) and `sort_findings()` permutation invariance.
+- `test_prop_catalog_anti_oracle.py`: Static catalog size-bounded packing determinism/bounds, CSV formula neutralization preserving negative `float64` coordinates, Markdown fenced-block immunity/idempotence, and DCAT-AP 3 `access_rights` invariants.
 
 ## Invariants
 

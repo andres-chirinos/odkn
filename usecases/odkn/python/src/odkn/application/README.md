@@ -8,7 +8,7 @@ Stateless use-case orchestration layer coordinating `odkn.domain` policies acros
 
 - **Validation & Crosswalks (`validate_bundle.py`, `crosswalk_service.py`):** `walk_concepts_workflow`, `walk_navigation_files_workflow`, `validate_bundle_workflow`, `validate_and_verify_bundle_workflow`, `iter_local_csv_distributions_workflow`, `validate_crosswalk_csv_workflow`, `validate_crosswalks_workflow`.
 - **Verification, Signing, & Manifests (`verify_bundle.py`, `sign_bundle.py`, `manifest_service.py`, `bundle_verifier.py`):** `verify_bundle_workflow`, `harvest_bundle_trust_keys_workflow`, `sign_*_workflow`, `generate_manifest_workflow`, `BundleVerifierCore`.
-- **Schema Index & Drift Profiling (`schema_index_service.py`, `profile_bundle.py`):** `extract_concept_contract_fields_workflow`, `resolve_variable_binding_workflow`, `synthesize_concept_schema_markdown_workflow`, `sync_schema_indexes_workflow`, `profile_bundle_workflow`.
+- **Schema Index, Static Catalog Export, & Drift Profiling (`schema_index_service.py`, `catalog_export.py`, `profile_bundle.py`):** `extract_concept_contract_fields_workflow`, `resolve_variable_binding_workflow`, `synthesize_concept_schema_markdown_workflow`, `sync_schema_indexes_workflow`, `export_catalog_workflow`, `profile_bundle_workflow`.
 
 ## Invariants
 

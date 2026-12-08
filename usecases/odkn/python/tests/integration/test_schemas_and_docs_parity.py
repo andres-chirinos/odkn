@@ -22,6 +22,7 @@ from odkn import (
 from odkn.adapters.jsonschema_validator import (
     SCHEMA_NAMES,
     default_schema_dir,
+    load_def_validator,
     load_default_validator,
 )
 
@@ -33,11 +34,138 @@ def test_schemas_in_sync_with_repository(odkn_spec_root: Path) -> None:
     canonical_files = sorted(p.name for p in canonical_dir.glob("*.schema.json"))
     packaged_files = sorted(p.name for p in packaged_dir.glob("*.schema.json"))
     assert canonical_files == packaged_files
-    assert len(canonical_files) == 10
+    assert len(canonical_files) == 11
     for name in canonical_files:
         assert (canonical_dir / name).read_bytes() == (packaged_dir / name).read_bytes()
     for active in SCHEMA_NAMES:
         assert load_default_validator(active) is not None
+
+
+def test_catalog_export_schema_contract_and_sanitization_defs() -> None:
+    manifest_v = load_default_validator("odkn-catalog-export")
+    zero_hash = "0" * 64
+    valid_manifest: dict[str, object] = {
+        "catalog_format_version": "1.0.0",
+        "okf_schema_version": "0.3",
+        "odkn_version": "0.5.0",
+        "generated_at": "2026-12-07T00:00:00Z",
+        "max_tlp": "TLP:CLEAR",
+        "exported_tlp_ceiling": "TLP:CLEAR",
+        "min_trust": "discovery",
+        "bundles": [
+            {
+                "bundle_slug": "demo_bundle",
+                "bundle_id": "https://example.org/demo",
+                "title": "Demo",
+                "overview_markdown": "",
+                "concept_count": 1,
+                "snapshot_valid_end": None,
+            }
+        ],
+        "table_schemas": {
+            "bundle_summaries": [{"name": "bundle_slug", "type": "utf8", "nullable": False}],
+            "catalog_nodes": [{"name": "node_key", "type": "utf8", "nullable": False}],
+            "catalog_edges": [{"name": "edge_id", "type": "utf8", "nullable": False}],
+            "catalog_variables": [{"name": "variable_row_key", "type": "utf8", "nullable": False}],
+        },
+        "tables": {
+            t: {"ndjson": f"tables/{t}.ndjson", "csv": None, "sha256": zero_hash, "csv_sha256": None, "rows": 0}
+            for t in ("bundle_summaries", "catalog_nodes", "catalog_edges", "catalog_variables")
+        },
+        "packs": {"docs": [], "previews": []},
+        "discovery": {
+            "catalog_jsonld": {"path": "discovery/catalog.jsonld", "sha256": zero_hash, "segmented": False, "segments": []},
+            "well_known_odkn": {"path": "discovery/.well-known/odkn.json", "sha256": zero_hash},
+            "llms_txt": {"path": "discovery/llms.txt", "sha256": zero_hash},
+            "llms_full_txt": {"path": "discovery/llms-full.txt", "sha256": zero_hash, "segmented": False, "segments": []},
+        },
+    }
+    assert list(manifest_v.iter_errors(valid_manifest)) == []
+
+    bad_manifest = dict(valid_manifest)
+    bad_manifest["catalog_format_version"] = "2.0.0"
+    assert list(manifest_v.iter_errors(bad_manifest)) != []
+
+    node_v = load_def_validator("odkn-catalog-export", "catalogNodeRow")
+    base_node: dict[str, object] = {
+        "node_key": "demo:datasets/a",
+        "bundle_slug": "demo",
+        "concept_id": "datasets/a",
+        "rel_path": "datasets/a.md",
+        "title": "A",
+        "summary": "Summary A",
+        "okf_type": "Dataset",
+        "odkn_category": "data",
+        "status": "active",
+        "effective_tlp": "TLP:CLEAR",
+        "access_rights": "PUBLIC",
+        "access_tier_hint": None,
+        "access_kinds_pipe": "",
+        "auth_schemes_pipe": "",
+        "has_odrl_policy": False,
+        "allow_external_llm_context": True,
+        "trust_tier": "unverified",
+        "crypto_tier": "unsigned",
+        "crypto_verified": False,
+        "origin_verified": False,
+        "primary_signer_role": None,
+        "primary_signer_subject": None,
+        "is_stale": False,
+        "drift_status": "unknown",
+        "primary_media_type": None,
+        "temporal_start": None,
+        "temporal_end": None,
+        "periodicity": None,
+        "bbox_west": None,
+        "bbox_south": None,
+        "bbox_east": None,
+        "bbox_north": None,
+        "tags_pipe": "",
+        "doc_pack": "packs/docs-demo-000.json",
+        "preview_pack": None,
+    }
+    for tier, rights in ((None, "PUBLIC"), ("L0", "PUBLIC"), ("L2", "NON_PUBLIC")):
+        row = dict(base_node, access_tier_hint=tier, access_rights=rights)
+        assert list(node_v.iter_errors(row)) == [], f"failed for tier={tier}"
+    assert list(node_v.iter_errors(dict(base_node, access_rights="INVALID"))) != []
+
+    doc_v = load_def_validator("odkn-catalog-export", "docItem")
+    sanitized_doc: dict[str, object] = {
+        "node_key": "demo:datasets/a",
+        "bundle_slug": "demo",
+        "concept_id": "datasets/a",
+        "markdown_body": "Body",
+        "labels": {},
+        "distributions": [],
+        "contracts": [],
+        "access_descriptor": None,
+        "governance_hint": {
+            "schema_version": "0.3",
+            "concept_id": "datasets/a",
+            "authoritative": False,
+            "access_tier_hint": "L0",
+            "client_guardrails": {"allow_external_llm_context": True},
+            "enforcement": None,
+            "has_odrl_policy": False,
+            "odrl_policy_sha256": None,
+        },
+        "observed_profile": None,
+        "synthesized_schema_markdown": "",
+        "extensions": {},
+        "code_blocks": [],
+        "computation": None,
+        "attributions": [],
+        "inline_variables": [],
+        "inline_crosswalk_warnings": [],
+        "inline_rules": [],
+    }
+    assert list(doc_v.iter_errors(sanitized_doc)) == []
+    leaked_pii_doc = dict(sanitized_doc)
+    leaked_pii_doc["governance_hint"] = {
+        **sanitized_doc["governance_hint"],  # type: ignore[dict-item]
+        "client_guardrails": {"allow_external_llm_context": True, "has_personal_data": True},
+    }
+    assert list(doc_v.iter_errors(leaked_pii_doc)) != []
 
 
 def test_locator_ref_grammar_allows_https_curie_percent_encoded_and_blocks_ssrf() -> None:

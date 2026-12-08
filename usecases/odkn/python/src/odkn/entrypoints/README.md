@@ -7,8 +7,8 @@ Inbound (driving) transport and facade interfaces translating Click CLI commands
 ## Interface
 
 - **MCP Stdio Server (`mcp_stdio.py`):** `MCPServer`, `UNIFORM_MCP_ERROR_MESSAGE`, `MCP_CONCEPT_PROFILES_MAX_BYTES`, `MCP_SCHEMA_MARKDOWN_MAX_BYTES`, `MCP_SCHEMA_MARKDOWN_MAX_FIELDS`.
-- **SDK Session Client (`client.py`):** `ODKNClient`.
-- **Click CLI (`cli.py`):** `main`, `validate_cmd`, `verify_cmd`, `sign_cmd`, `pack_cmd`, `trust_group`, `trust_init_cmd`, `mcp_group`, `mcp_serve_cmd`, `check_crosswalk_cmd`, `schema_index_cmd`, `profile_cmd`.
+- **SDK Session Client (`client.py`):** `ODKNClient` (including `export_catalog`).
+- **Click CLI (`cli.py`):** `main`, `validate_cmd`, `verify_cmd`, `sign_cmd`, `pack_cmd`, `trust_group`, `trust_init_cmd`, `mcp_group`, `mcp_serve_cmd`, `check_crosswalk_cmd`, `schema_index_cmd`, `profile_cmd`, `catalog_group`, `catalog_export_cmd`.
 
 ## Invariants
 

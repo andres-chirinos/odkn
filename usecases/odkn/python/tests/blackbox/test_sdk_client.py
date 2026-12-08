@@ -377,3 +377,47 @@ def test_tlp_rules_v04_coverage_data_service_and_crosswalk_workflows(
     for r in v_prof.verify_all():
         assert r.ok is True
         assert [d for d in (r.concept_report.diagnostics if r.concept_report else []) if d.code == "ODKN-W014"] == []
+
+
+def test_sdk_client_export_catalog_and_root_exports(tmp_path: Path, samples_dir: Path) -> None:
+    from odkn import (
+        CATALOG_FORMAT_VERSION,
+        CatalogExportError,
+        CatalogExportOptions,
+        CatalogExportReport,
+        export_catalog_dirs,
+    )
+
+    assert CATALOG_FORMAT_VERSION == "1.0.0"
+    assert CatalogExportOptions().max_tlp == "TLP:CLEAR"
+
+    client = ODKNClient(min_trust="discovery", allow_default_paths=False)
+    out_dir = tmp_path / "sdk_catalog"
+    report = client.export_catalog(
+        [samples_dir / "lapaz_movilidad", samples_dir / "presupuesto_longitudinal"],
+        out_dir,
+        now=datetime(2026, 12, 7, 0, 0, 0, tzinfo=UTC),
+    )
+    assert isinstance(report, CatalogExportReport)
+    assert report.bundles_processed == 2
+    assert report.exported_concepts >= 8
+    assert (out_dir / "catalog_manifest.json").is_file()
+
+    # min_trust override on client.export_catalog omits unsigned concepts -> CatalogExportError without allow_empty
+    with pytest.raises(CatalogExportError):
+        client.export_catalog(
+            samples_dir / "lapaz_movilidad",
+            tmp_path / "sdk_prod",
+            min_trust="production",
+            now="2026-12-07T00:00:00Z",
+        )
+
+    # Unnamed in-memory BundleFS lacking did/base_uri/bundle_slug raises ValueError
+    unnamed = BundleFS(
+        mem_files={
+            "index.md": b'---\nokf_version: "0.3"\ntitle: Unnamed\n---\n',
+            "datasets/x.md": b'---\ntype: Dataset\ntitle: X\nstatus: active\n---\n',
+        }
+    )
+    with pytest.raises(ValueError, match="bundle_slug"):
+        export_catalog_dirs(unnamed, tmp_path / "unnamed_out", allow_default_paths=False)

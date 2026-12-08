@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .bundle_verifier import BundleVerifierCore
+from .catalog_export import export_catalog_workflow
 from .crosswalk_service import (
     iter_local_csv_distributions_workflow,
     validate_crosswalk_csv_workflow,
@@ -38,6 +39,7 @@ from .verify_bundle import (
 
 __all__ = [
     "BundleVerifierCore",
+    "export_catalog_workflow",
     "extract_bundle_id_workflow",
     "extract_concept_contract_fields_workflow",
     "generate_manifest_workflow",

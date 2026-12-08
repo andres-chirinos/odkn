@@ -20,6 +20,7 @@ SCHEMA_NAMES = (
     "odkn-attestation",
     "odkn-drift",
     "odkn-provider-cid",
+    "odkn-catalog-export",
 )
 
 _PACKAGED_SCHEMAS_DIR = Path(__file__).resolve().parents[1] / "_schemas"

@@ -6,8 +6,8 @@ Outbound (driven) infrastructure implementations of `odkn.domain.ports`, encapsu
 
 ## Interface
 
-- **Filesystem & Archives (`fs_bundle.py`):** `BundleFS`, `AtomicFileSystemWriter`, `write_host_file_atomic`, `open_bundle`, `pack_archive_tar_gz`.
-- **YAML 1.2 Core & JSON Schema (`yaml_parser.py`, `jsonschema_validator.py`):** `parse_document`, `load_trust_config_yaml`, `dump_trust_config_yaml`, `parse_contract_bytes`, `SCHEMA_NAMES`, `default_schema_dir`, `load_schema_doc`, `load_validator`, `load_default_validator`, `load_def_validator`.
+- **Filesystem & Archives (`fs_bundle.py`):** `BundleFS` (including `open_bounded_stream(..., compute_full_sha256=True)`), `AtomicFileSystemWriter`, `stage_and_replace_export_dir`, `write_host_file_atomic`, `open_bundle`, `pack_archive_tar_gz`.
+- **YAML 1.2 Core & JSON Schema (`yaml_parser.py`, `jsonschema_validator.py`):** `parse_document`, `load_trust_config_yaml`, `dump_trust_config_yaml`, `parse_contract_bytes`, `SCHEMA_NAMES` (including `odkn-catalog-export`), `default_schema_dir`, `load_schema_doc`, `load_validator`, `load_default_validator`, `load_def_validator`.
 - **Crypto, Providers, State, & Git (`crypto_ed25519.py`, `provider_registry.py`, `snapshot_state.py`, `git_probe.py`):** `LocalPubKeyProvider`, `ed25519_key_id`, `load_ed25519_private_key_pem`, `ed25519_public_pem_to_kid`, `ProviderRegistry`, `FileLockSnapshotStateStore`, `GitSubprocessRevisionProbe`.
 - **Contracts & CSV Profiling (`contract_adapters.py`, `csv_profiler.py`):** `FrictionlessContractAdapter`, `ODCSContractAdapter`, `OpenAPIContractAdapter`, `default_contract_registry`, `CSVDistributionProfiler`, `default_profiler_registry`.
 

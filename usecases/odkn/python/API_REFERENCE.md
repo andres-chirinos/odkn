@@ -10,7 +10,7 @@ flowchart TD
     UserCLI["CLI Caller (odkn / python -m odkn)"] --> CLI["entrypoints/cli.py"]
     UserMCP["LLM / Agent Host (JSON-RPC stdio)"] --> MCP["entrypoints/mcp_stdio.py (MCPServer)"]
     UserSDK["Python Application (import odkn)"] --> Client["entrypoints/client.py (ODKNClient)"]
-    UserSDK --> Root["odkn.__init__ (88 Public Exports)"]
+    UserSDK --> Root["odkn.__init__ (93 Public Exports)"]
     CLI --> Wiring["_wiring.py (Acyclic Composition Root)"]
     MCP --> Wiring
     Client --> Wiring
@@ -49,6 +49,7 @@ The CLI entrypoint (`odkn = "odkn.cli:main"`, also runnable via `python3 -m odkn
 | `odkn check-crosswalk` | No | `--json` | Validate Crosswalk CSV invariants and Variable contract bindings offline. |
 | `odkn schema-index` | Yes | `--json` | Generate, check, or preview standard-agnostic Markdown schema tables in variables/index.md. |
 | `odkn profile` | Yes | `--json` | Profile local distributions offline and write .odkn/drift/<concept_id>.json + _run.json. |
+| `odkn catalog export` | No | `--json` | Compile 1..N ODKN bundles offline into a versioned static catalog export directory. |
 
 ### 1.2 Detailed Subcommand Reference
 
@@ -227,6 +228,33 @@ odkn profile [OPTIONS] BUNDLE_PATH
 | `--strict` | `flag` | `False` | Fail if any local distribution is unsupported |
 | `--json` | `flag` | `False` | Output profile summary as JSON |
 
+#### `odkn catalog export`
+
+Compile 1..N ODKN bundles offline into a versioned static catalog export directory.
+
+```text
+odkn catalog export [OPTIONS] BUNDLES...
+```
+
+- **Positional Arguments:** `BUNDLES` (required)
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-o`, `--output` | `text` | **required** | Target static catalog export directory |
+| `--bundle-slug` *(repeatable)* | `text` | `()` | Explicit bundle slug (repeatable, matches BUNDLES) |
+| `--min-trust` | `choice(discovery \| production \| regulated)` | `'discovery'` | Minimum verification trust profile |
+| `--max-tlp` | `text` | `'TLP:CLEAR'` | Maximum TLP ceiling to export (TLP:CLEAR or TLP:GREEN) |
+| `--acknowledge-static-exposure` | `flag` | `False` | Required when --max-tlp TLP:GREEN to confirm closed-intranet/Dataspace static hosting |
+| `--trust-config` | `text` | `""` | Path to operator NodeTrustConfig YAML |
+| `--no-default-trust-config` | `flag` | `False` | Ignore ~/.config/odkn/trust_providers.yaml for deterministic CI runs |
+| `--state-dir` | `text` | `""` | Anti-rollback snapshot state store directory |
+| `--max-preview-rows` | `integer` | `50` | Maximum local CSV preview rows (0..200; 0 disables) |
+| `--emit-csv` | `flag` | `False` | Also emit Tier 1 tables/*.csv alongside tables/*.ndjson |
+| `--now` | `text` | `""` | Fixed UTC RFC3339 timestamp (fallback: $SOURCE_DATE_EPOCH, UTC) |
+| `--allow-empty` | `flag` | `False` | Exit 0 when 0 concepts are admitted |
+| `--audit-report` | `text` | `""` | Out-of-tree operator audit JSON path |
+| `--json` | `flag` | `False` | Emit structured JSON report or error payload to stdout |
+
 ## 2. MCP Stdio JSON-RPC 2.0 Interface (`odkn mcp serve` / `MCPServer`)
 
 `MCPServer` exposes an offline JSON-RPC 2.0 newline-delimited stdio server (`protocolVersion: "2024-11-05"`, `serverInfo.name: "odkn-mcp"`) backed by `BundleVerifier`.
@@ -252,7 +280,7 @@ odkn profile [OPTIONS] BUNDLE_PATH
 | `get_governance_hint` | `{"concept_id": "<id>"}` | Get verified Layer 3 governance hint (non-authoritative) | `{"hint": {...}, "concept_report": {...}, "policy_report": {...}}` |
 | `get_schema_markdown` | `{"concept_id": "<id>"}` | Get sanitized Markdown schema table synthesized from local data contracts | `{"concept_id": "...", "markdown": "## Schema Index...", "derived": true, "signed": false, "truncated": bool, "tlp": "...", "restricted": bool, "allow_external_llm_context": bool}` |
 
-## 3. Public Python SDK (`import odkn` — 88 Exports)
+## 3. Public Python SDK (`import odkn` — 93 Exports)
 
 Downstream applications should import public types, facades, Value Objects, `StrEnum`s, and wired helper functions directly from `odkn`. Package import attaches `logging.NullHandler()` to the `"odkn"` logger and performs zero filesystem or network I/O.
 
@@ -271,6 +299,7 @@ ODKNClient(self, *, min_trust: str = 'discovery', node_config: NodeTrustConfig |
 | `open` | `(self, bundle_path: str \| Path \| ReadableBundlePort, *, now: datetime \| None = None) -> BundleVerifier` | Open and verify a bundle using this client's trust profile and providers. |
 | `validate` | `(self, bundle_path: str \| Path \| ReadableBundlePort, *, verify: bool = False, require_signed: bool = False, check_crosswalk: bool = False, now: datetime \| None = None) -> list[Finding]` | Validate a bundle structurally and optionally verify in a single control-plane pass. |
 | `create_mcp_server` | `(self, bundle_path: str \| Path \| ReadableBundlePort, *, now: datetime \| None = None, err_writer: TextIO \| None = None) -> MCPServer` | Create an offline MCPServer bound to this client's trust configuration. |
+| `export_catalog` | `(self, bundles: str \| Path \| ReadableBundlePort \| Sequence[str \| Path \| ReadableBundlePort], output_dir: str \| Path, *, bundle_slugs: Sequence[str] \| None = None, min_trust: str \| None = None, max_tlp: str = 'TLP:CLEAR', acknowledge_static_exposure: bool = False, max_preview_rows: int = 50, emit_csv: bool = False, allow_empty: bool = False, audit_report_path: str \| Path \| None = None, now: str \| datetime \| None = None) -> CatalogExportReport` | Compile 1..N ODKN bundles into a deterministic static catalog export directory. |
 
 #### `BundleVerifier`
 
@@ -286,6 +315,7 @@ BundleVerifier(self, bundle_path: str | Path | ReadableBundlePort, min_trust: st
 | `can_serve_concept` | `(self, concept_id: str) -> tuple[bool, str]` | — |
 | `list_concepts` | `(self) -> list[str]` | — |
 | `list_servable_entries` | `(self) -> list[VerifiedConceptView]` | Return sorted VerifiedConceptView entries satisfying `can_serve_concept`. |
+| `list_all_entries` | `(self) -> list[VerifiedConceptView]` | Return all verified concept entries sorted by concept_id (including non-servable ones). |
 | `get_concept_body` | `(self, concept_id: str) -> tuple[VerificationReport, str, VerifiedConceptView]` | — |
 | `read_verified_asset` | `(self, concept_id: str, rel_path: str, max_bytes: int = 10485760) -> bytes` | Read a bundle-relative local asset only after concept verification and SHA-256 check. |
 | `verify_concept` | `(self, concept_id: str) -> VerifyConceptResult` | Build a fail-closed Verified Execution Plan for `concept_id`. |
@@ -319,7 +349,7 @@ BundleFS(self, root_dir: str | Path | None = None, mem_files: Mapping[str, bytes
 | `sha256_file` | `(self, rel_path: str, chunk_size: int = 65536) -> str` | — |
 | `read_bytes` | `(self, rel_path: str, *, max_bytes: int \| None = None) -> bytes` | — |
 | `read_verified_blob` | `(self, rel_path: str, *, max_bytes: int = 4194304) -> tuple[bytes, str]` | — |
-| `open_bounded_stream` | `(self, rel_path: str, *, max_bytes: int) -> BoundedStream` | — |
+| `open_bounded_stream` | `(self, rel_path: str, *, max_bytes: int, compute_full_sha256: bool = False) -> BoundedStream` | — |
 
 ### 3.2 Wired Bundle Workflows & Helper Functions
 
@@ -337,6 +367,7 @@ BundleFS(self, root_dir: str | Path | None = None, mem_files: Mapping[str, bytes
 | `generate_manifest` | `(bundle: ReadableBundlePort, now: datetime \| None = None) -> bytes` | Generate .odkn/manifest.json conforming strictly to odkn-manifest.schema.json. |
 | `sync_schema_indexes` | `(bundle_root: str \| Path, *, check: bool = False, stdout_only: bool = False, registry: ContractAdapterRegistry \| None = None) -> dict[str, Any]` | — |
 | `profile_bundle_dir` | `(bundle_root: str \| Path, *, concept_id: str \| None = None, now: datetime \| None = None, max_rows: int = 500000, max_bytes: int = 52428800, strict: bool = False, registry: ProfilerRegistry \| None = None, contract_registry: ContractAdapterRegistry \| None = None) -> dict[str, Any]` | — |
+| `export_catalog_dirs` | `(bundles: str \| Path \| ReadableBundlePort \| Sequence[str \| Path \| ReadableBundlePort], output_dir: str \| Path, *, bundle_slugs: Sequence[str] \| None = None, min_trust: str = 'discovery', max_tlp: str = 'TLP:CLEAR', acknowledge_static_exposure: bool = False, max_preview_rows: int = 50, emit_csv: bool = False, allow_empty: bool = False, node_config: NodeTrustConfig \| None = None, providers: ProviderLookupPort \| Mapping[str, VerificationProvider] \| None = None, state_dir: str \| Path \| None = None, allow_default_paths: bool = True, audit_report_path: str \| Path \| None = None, now: str \| datetime \| None = None) -> CatalogExportReport` | Wire default adapters and compile 1..N ODKN bundles into a staged static catalog directory. |
 | `pack_bundle_tar_gz` | `(bundle_dir: str \| Path, out_path: str \| Path, manifest_bytes: bytes \| None = None) -> Path` | Package a bundle directory into a portable .tar.gz preserving .odkn/ and excluding .git/. |
 | `open_bundle` | `(bundle_path: str \| Path, *, max_total_bytes: int = 52428800, max_files: int = 2000) -> BundleFS` | Open a bundle directory, .tar.gz/.tgz, or .zip into a confined BundleFS. |
 | `walk_concepts` | `(bundle: ReadableBundlePort, *, allow_typed_subdir_index: bool = False) -> list[ConceptEntry]` | Discover OKF concept .md files, excluding reserved navigation files and dot-prefixed paths. |
@@ -392,9 +423,9 @@ Every `StrEnum` subclasses `str`, serializes cleanly to YAML/JSON wire strings, 
 | `Finding` | `dataclass` | `code`, `severity`, `message`, `subcode`, `concept_id`, `path` | Deterministic validation or verification diagnostic. |
 | `AttributionResult` | `dataclass` | `provider_id`, `subject_id`, `entity_type`, `status`, `trusted_by_node`, `roles`, `valid_until` | Dataclass carrier. |
 | `VerificationReport` | `dataclass` | `concept_id`, `trust_tier`, `is_stale`, `crypto_tier`, `crypto_verified`, `origin_verified`, `observed_attestation`, `drift_status`, `trust_snapshot_synced_at`, `verified_attributions`, `diagnostics` | Dataclass carrier. |
-| `VerifiedConceptView` | `dataclass` | `entry`, `report`, `access_report`, `policy_report`, `access_descriptor`, `governance_hint`, `degraded_layers`, `policy_corrupted`, `effective_tlp`, `restricted`, `allow_external_llm_context`, `verified_hashes`, `resolved_local_paths` | Public verified concept cache projection returned by BundleVerifier. |
+| `VerifiedConceptView` | `dataclass` | `entry`, `report`, `access_report`, `policy_report`, `access_descriptor`, `governance_hint`, `degraded_layers`, `policy_corrupted`, `effective_tlp`, `restricted`, `allow_external_llm_context`, `verified_hashes`, `resolved_local_paths`, `primary_signer_role`, `primary_signer_subject` | Public verified concept cache projection returned by BundleVerifier. |
 | `VerifyConceptResult` | `dataclass` | `concept_id`, `ok`, `bundle_tlp_ceiling`, `effective_tlp`, `restricted`, `allow_external_llm_context`, `verified_hashes`, `resolved_local_paths`, `concept_report`, `access_report`, `policy_report`, `access_descriptor`, `governance_hint`, `degraded_layers`, `bundle_findings`, `snapshot_valid_end`, `error`, `schema_version`, `odkn_version` | Verified Execution Plan emitted by `odkn verify --json` and the native Python SDK. |
-| `BundleVerifyResult` | `dataclass` | `reports`, `access_reports`, `policy_reports`, `degraded_layers`, `bundle_findings`, `file_hashes`, `concepts`, `file_bytes`, `snapshot_valid_end`, `snapshot_invalid`, `has_unreadable_concepts`, `oversize_paths` | Dataclass carrier. |
+| `BundleVerifyResult` | `dataclass` | `reports`, `access_reports`, `policy_reports`, `degraded_layers`, `bundle_findings`, `file_hashes`, `concepts`, `file_bytes`, `snapshot_valid_end`, `snapshot_invalid`, `has_unreadable_concepts`, `oversize_paths`, `concept_attestation_roles` | Dataclass carrier. |
 | `ValidationOptions` | `dataclass` | `schema_path`, `access_schema_path`, `policy_schema_path`, `manifest_schema_path`, `min_trust`, `check_crosswalk` | Dataclass carrier. |
 | `VerifyOptions` | `dataclass` | `node_config`, `require_signed`, `min_trust`, `now`, `providers`, `state_dir` | Dataclass carrier. |
 | `VerificationContext` | `dataclass` | `node_config`, `provider_config`, `config`, `now`, `bundle` | Read-only context passed to VerificationProvider.verify(). |
@@ -404,8 +435,11 @@ Every `StrEnum` subclasses `str`, serializes cleanly to YAML/JSON wire strings, 
 | `ContractField` | `dataclass` | `contract_path`, `resource`, `field`, `raw_type`, `required`, `description`, `field_format` | Dataclass carrier. |
 | `VariableBinding` | `dataclass` | `rel_path`, `relations` | Dataclass carrier. |
 | `ProfileResult` | `dataclass` | `observed_profile`, `target_sha256` | Dataclass carrier. |
+| `CatalogExportOptions` | `dataclass` | `min_trust`, `max_tlp`, `acknowledge_static_exposure`, `max_preview_rows`, `emit_csv`, `allow_empty`, `bundle_slugs`, `now` | Pure options controlling offline static catalog compilation. |
+| `CatalogExportReport` | `dataclass` | `catalog_format_version`, `generated_at`, `output_dir`, `manifest_sha256`, `bundles_processed`, `exported_concepts`, `omitted_tlp`, `omitted_min_trust`, `metadata_only_restricted_tier_concepts`, `previews_omitted_personal_data`, `pii_warnings` | Out-of-tree operator report emitted by `odkn catalog export` (never written inside `-o`). |
 | `BundleSizeLimitError` | `exception` | `ValueError` | Raised when a bundle file or stream exceeds its configured max_bytes ceiling. |
 | `ContractParseError` | `exception` | `ValueError` | Raised when a data or service contract exceeds safety bounds or fails strict parsing. |
+| `CatalogExportError` | `exception` | `ValueError` | Raised when `odkn catalog export` aborts fail-closed due to bundle integrity or policy violations. |
 | `ContractSchemaAdapter` | `Protocol` | `extract_fields()`, `resolve_fragment()`, `supports()` | Pluggable data/service contract schema extraction adapter. |
 | `ContractAdapterRegistry` | `class` | `(self) -> None` | Pure in-memory registry of pluggable ContractSchemaAdapter instances. |
 | `DistributionProfiler` | `Protocol` | `profile()`, `supports()` | Pluggable local distribution profiler protocol. |
@@ -420,6 +454,7 @@ Every `StrEnum` subclasses `str`, serializes cleanly to YAML/JSON wire strings, 
 | :--- | :--- |
 | `ODKN_VERSION` | `'0.5.0'` |
 | `SCHEMA_VERSION` | `'0.3'` |
+| `CATALOG_FORMAT_VERSION` | `'1.0.0'` |
 | `ROLE_CONCEPT_SIGNER` | `'concept_signer'` |
 | `ROLE_BUNDLE_MAINTAINER` | `'bundle_maintainer'` |
 | `ROLE_OPS_SIGNER` | `'ops_signer'` |
@@ -443,7 +478,7 @@ Advanced integrators (custom object-store/OCI bundle readers, HSM/Sigstore verif
 
 | Protocol | Required Methods & Signatures | Purpose |
 | :--- | :--- | :--- |
-| `ReadableBundlePort` | `exists(self, rel_path: str) -> bool`<br>`list_files(self, prefix: str = '') -> list[str]`<br>`open_bounded_stream(self, rel_path: str, *, max_bytes: int) -> BoundedStream`<br>`read_bytes(self, rel_path: str, *, max_bytes: int \| None = None) -> bytes`<br>`read_verified_blob(self, rel_path: str, *, max_bytes: int = 4194304) -> tuple[bytes, str]`<br>`sha256_file(self, rel_path: str, chunk_size: int = 65536) -> str` | Read-only, root-confined bundle port supporting single-descriptor verified reads and streaming. |
+| `ReadableBundlePort` | `exists(self, rel_path: str) -> bool`<br>`list_files(self, prefix: str = '') -> list[str]`<br>`open_bounded_stream(self, rel_path: str, *, max_bytes: int, compute_full_sha256: bool = False) -> BoundedStream`<br>`read_bytes(self, rel_path: str, *, max_bytes: int \| None = None) -> bytes`<br>`read_verified_blob(self, rel_path: str, *, max_bytes: int = 4194304) -> tuple[bytes, str]`<br>`sha256_file(self, rel_path: str, chunk_size: int = 65536) -> str` | Read-only, root-confined bundle port supporting single-descriptor verified reads and streaming. |
 | `AtomicBundleWriterPort` | `write_bytes_atomic(self, rel_path: str, data: bytes, *, mode: int = 0o644) -> None`<br>`write_text_atomic(self, rel_path: str, content: str, *, mode: int = 0o644) -> None` | Confined atomic file writer port preventing symlink escape and torn writes. |
 | `SnapshotStateStorePort` | `verify_and_record(self, signer_subject_id: str, bundle_id: str, snapshot: tuple[int, str, datetime] \| None) -> SnapshotCheckResult` | Cross-platform locked anti-rollback snapshot state store port. |
 | `GitRevisionProbePort` | `probe_main_sha(self) -> str` | Offline revision/tree-hash probe port. |
@@ -459,11 +494,12 @@ Advanced integrators (custom object-store/OCI bundle readers, HSM/Sigstore verif
 | `MemoryBundle` | `MemoryBundle(self, mem_files: Mapping[str, bytes], *, is_immutable: bool = True) -> None` | Immutable in-memory bundle mapping normalized POSIX relative paths to raw bytes. |
 | `OverlayBundle` | `OverlayBundle(self, verified_files: Mapping[str, bytes], fallback: ReadableBundlePort, *, rejected_paths: AbstractSet[str] = frozenset()) -> None` | Single-pass anti-TOCTOU overlay serving verified bytes from memory before delegating to fallback. |
 
-### 4.3 Port-Injected Application Workflows (`odkn.application` — 24 Exports)
+### 4.3 Port-Injected Application Workflows (`odkn.application` — 25 Exports)
 
 | Workflow / Core Class | Signature | Description |
 | :--- | :--- | :--- |
-| `BundleVerifierCore` | `(self, bundle: ReadableBundlePort, *, min_trust: str = 'discovery', node_config: NodeTrustConfig \| None = None, now: datetime \| None = None, provider_lookup: ProviderLookupPort, state_store: SnapshotStateStorePort, parse_document_fn: FrontmatterParserFn, concept_drift_schema: SchemaValidatorFn, heartbeat_schema: SchemaValidatorFn, observed_profile_schema: SchemaValidatorFn, reopen_bundle_fn: Callable[[], ReadableBundlePort] \| None = None) -> None` | Port-injected fail-closed verifier enforcing TLP, anti-oracle flags, and hash-pinned reads. |
+| `BundleVerifierCore` | `(self, bundle: ReadableBundlePort, *, min_trust: str = 'discovery', node_config: NodeTrustConfig \| None = None, now: datetime \| None = None, provider_lookup: ProviderLookupPort, state_store: SnapshotStateStorePort, parse_document_fn: FrontmatterParserFn, concept_drift_schema: SchemaValidatorFn, heartbeat_schema: SchemaValidatorFn, observed_profile_schema: SchemaValidatorFn, reopen_bundle_fn: Callable[[], ReadableBundlePort] \| None = None, precomputed_verify_result: BundleVerifyResult \| None = None) -> None` | Port-injected fail-closed verifier enforcing TLP, anti-oracle flags, and hash-pinned reads. |
+| `export_catalog_workflow` | `(bundles: Sequence[tuple[str, ReadableBundlePort]], writer: AtomicBundleWriterPort, opts: CatalogExportOptions, *, output_dir_label: str = '', node_config: NodeTrustConfig, parse_document_fn: FrontmatterParserFn, parse_contract_fn: ContractParserFn, fm_schema: SchemaValidatorFn, access_schema: SchemaValidatorFn, policy_schema: SchemaValidatorFn, manifest_schema: SchemaValidatorFn, concept_drift_schema: SchemaValidatorFn, heartbeat_schema: SchemaValidatorFn, observed_profile_schema: SchemaValidatorFn, catalog_export_schema: SchemaValidatorFn, contract_registry: ContractAdapterRegistry, provider_lookup: ProviderLookupPort, state_store: SnapshotStateStorePort) -> CatalogExportReport` | Compile 1..N ODKN bundles offline into a deterministic, anti-oracle static catalog export. |
 | `extract_bundle_id_workflow` | `(index_raw: bytes, *, parse_document_fn: FrontmatterParserFn) -> str` | — |
 | `extract_concept_contract_fields_workflow` | `(bundle: ReadableBundlePort, concept: ConceptEntry, registry: ContractAdapterRegistry, *, parse_contract_fn: ContractParserFn, asset_reader: Callable[[str], bytes] \| None = None) -> tuple[list[ContractField], list[Finding]]` | Discover and extract deduplicated ContractField rows for a concept's local contracts. |
 | `generate_manifest_workflow` | `(bundle: ReadableBundlePort, *, parse_document_fn: FrontmatterParserFn, now: datetime \| None = None) -> bytes` | Generate .odkn/manifest.json conforming strictly to odkn-manifest.schema.json. |
@@ -478,7 +514,7 @@ Advanced integrators (custom object-store/OCI bundle readers, HSM/Sigstore verif
 | `sign_snapshot_workflow` | `(bundle: ReadableBundlePort, writer: AtomicBundleWriterPort, signer_fn: Ed25519SignFn, *, parse_document_fn: FrontmatterParserFn, expires_at: datetime \| None = None, generation: int = 1, provider_id: str = 'localpubkey', now: datetime \| None = None) -> str` | — |
 | `snapshot_covered_paths_workflow` | `(bundle: ReadableBundlePort) -> list[str]` | — |
 | `sync_schema_indexes_workflow` | `(bundle: ReadableBundlePort, writer: AtomicBundleWriterPort \| None, *, parse_document_fn: FrontmatterParserFn, parse_contract_fn: ContractParserFn, registry: ContractAdapterRegistry, check: bool = False, stdout_only: bool = False) -> dict[str, Any]` | Generate, check, or preview `variables/index.md` schema tables across a bundle. |
-| `synthesize_concept_schema_markdown_workflow` | `(bundle: ReadableBundlePort, item: VerifiedConceptView, servable_entries: Sequence[VerifiedConceptView], registry: ContractAdapterRegistry, *, parse_contract_fn: ContractParserFn, asset_reader: Callable[[str], bytes] \| None = None, field_cache: MutableMapping[tuple[str, str], tuple[str, list[ContractField]]] \| None = None, require_verified: bool = False, max_fields: int = 500) -> tuple[str, bool, SecurityClassification]` | Synthesize derived GFM schema Markdown with content-addressed caching and Variable pre-filtering. |
+| `synthesize_concept_schema_markdown_workflow` | `(bundle: ReadableBundlePort, item: VerifiedConceptView, servable_entries: Sequence[VerifiedConceptView], registry: ContractAdapterRegistry, *, parse_contract_fn: ContractParserFn, asset_reader: Callable[[str], bytes] \| None = None, field_cache: MutableMapping[tuple[str, str], tuple[str, list[ContractField]]] \| None = None, require_verified: bool = False, max_fields: int = 500, relation_filter: Callable[[str, str], bool] \| None = None) -> tuple[str, bool, SecurityClassification]` | Synthesize derived GFM schema Markdown with content-addressed caching and Variable pre-filtering. |
 | `validate_and_verify_bundle_workflow` | `(bundle: ReadableBundlePort, val_opts: ValidationOptions \| None = None, *, verify: bool = False, verify_opts: VerifyOptions \| None = None, parse_document_fn: FrontmatterParserFn, fm_schema: SchemaValidatorFn, access_schema: SchemaValidatorFn, policy_schema: SchemaValidatorFn, manifest_schema: SchemaValidatorFn, provider_lookup_factory: Callable[[VerifyOptions], ProviderLookupPort], state_store_factory: Callable[[VerifyOptions], SnapshotStateStorePort], contract_registry: ContractAdapterRegistry \| None = None, parse_contract_fn: ContractParserFn \| None = None) -> list[Finding]` | Run structural validation and optional offline verification in a single control-plane pass. |
 | `validate_bundle_workflow` | `(bundle: ReadableBundlePort, opts: ValidationOptions \| None = None, *, parse_document_fn: FrontmatterParserFn, fm_schema: SchemaValidatorFn, access_schema: SchemaValidatorFn, policy_schema: SchemaValidatorFn, manifest_schema: SchemaValidatorFn, contract_registry: ContractAdapterRegistry \| None = None, parse_contract_fn: ContractParserFn \| None = None) -> list[Finding]` | Validate an ODKN bundle structurally across Layer 1, Layer 2, Layer 3, and optional Crosswalks. |
 | `validate_crosswalk_csv_workflow` | `(bundle: ReadableBundlePort, concept: ConceptEntry, csv_rel: str, *, max_rows: int = 200000, max_bytes: int = 10485760) -> list[Finding]` | Validate a single Crosswalk concept's local CSV file deterministically. |
@@ -496,6 +532,7 @@ Advanced integrators (custom object-store/OCI bundle readers, HSM/Sigstore verif
 | :--- | :--- | :--- | :--- |
 | `odkn-access-descriptor.schema.json` | `odkn-access-descriptor` | `https://odkn.org/schemas/odkn-access-descriptor-v0.3.json` | ODKN v0.3 Access Descriptor Schema (Layer 2) |
 | `odkn-attestation.schema.json` | `odkn-attestation` | `https://odkn.org/schemas/odkn-attestation-v0.3.json` | ODKN v0.3 Attestation Envelope Schema (Concept, Access, Policy, Index, Snapshot) |
+| `odkn-catalog-export.schema.json` | `odkn-catalog-export` | `https://odkn.org/schemas/odkn-catalog-export-v1.0.json` | ODKN Static Catalog Export Contract (v1.0.0) |
 | `odkn-drift.schema.json` | `odkn-drift` | `https://odkn.org/schemas/odkn-drift-v0.3.json` | ODKN v0.3 External Drift State and Run Heartbeat Schema |
 | `odkn-frontmatter.schema.json` | `odkn-frontmatter` | `https://odkn.org/schemas/odkn-frontmatter-v0.3.json` | ODKN v0.3 Profile Extension Schema for OKF v0.3 |
 | `odkn-governance-hint.schema.json` | `odkn-governance-hint` | `https://odkn.org/schemas/odkn-governance-hint-v0.3.json` | ODKN v0.3 Governance Hint Schema (Layer 3) |

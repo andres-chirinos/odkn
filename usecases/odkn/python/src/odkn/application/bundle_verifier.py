@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import posixpath
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,6 +20,7 @@ from ..domain.models import (
     SEVERITY_ERROR,
     SEVERITY_WARNING,
     BundleSizeLimitError,
+    BundleVerifyResult,
     Finding,
     NodeTrustConfig,
     VerificationReport,
@@ -240,6 +241,44 @@ def _ingest_drift_heartbeat(
         ]
 
 
+_ATTESTATION_ROLE_RANK: dict[str | None, int] = {
+    "custodian": 0,
+    "curator": 1,
+    "observer": 2,
+    None: 3,
+}
+_ENTITY_TYPE_RANK: dict[str, int] = {
+    "institution": 0,
+    "individual": 1,
+    "automation": 2,
+}
+
+
+def _select_primary_signer(
+    attributions: Sequence[Any],
+    role_map: Mapping[tuple[str, str], str],
+) -> tuple[str | None, str | None]:
+    trusted = [a for a in attributions if a.trusted_by_node]
+    candidates = trusted if trusted else [a for a in attributions if a.status == "valid"]
+    if not candidates:
+        return None, None
+
+    def _norm_role(a: Any) -> str | None:
+        raw = str(role_map.get((a.provider_id, a.subject_id), "")).strip().lower()
+        return raw if raw in ("custodian", "curator", "observer") else None
+
+    best = min(
+        candidates,
+        key=lambda a: (
+            _ATTESTATION_ROLE_RANK[_norm_role(a)],
+            _ENTITY_TYPE_RANK.get(str(a.entity_type).lower(), 3),
+            str(a.subject_id),
+            str(a.provider_id),
+        ),
+    )
+    return _norm_role(best), str(best.subject_id)
+
+
 class BundleVerifierCore:
     """Port-injected fail-closed verifier enforcing TLP, anti-oracle flags, and hash-pinned reads."""
 
@@ -257,6 +296,7 @@ class BundleVerifierCore:
         heartbeat_schema: SchemaValidatorFn,
         observed_profile_schema: SchemaValidatorFn,
         reopen_bundle_fn: Callable[[], ReadableBundlePort] | None = None,
+        precomputed_verify_result: BundleVerifyResult | None = None,
     ) -> None:
         self.bundle: ReadableBundlePort = bundle
         self.min_trust: str = min_trust or "discovery"
@@ -269,6 +309,7 @@ class BundleVerifierCore:
         self._heartbeat_schema = heartbeat_schema
         self._observed_profile_schema = observed_profile_schema
         self._reopen_bundle_fn = reopen_bundle_fn
+        self._initial_verify_result: BundleVerifyResult | None = precomputed_verify_result
 
         self.bundle_tlp_ceiling: str = ""
         self.bundle_restricted: bool = False
@@ -280,25 +321,30 @@ class BundleVerifierCore:
         self.drift_heartbeat_at: str | None = None
         self.drift_git_main_sha: str | None = None
         self.has_restricted_concepts: bool = False
+        self.has_unreadable_concepts: bool = False
         self._cache: dict[str, VerifiedConceptView] = {}
         self.reload()
 
     def reload(self) -> None:
-        if self._reopen_bundle_fn is not None:
-            self.bundle = self._reopen_bundle_fn()
-
-        now = (self._fixed_now or datetime.now(UTC)).astimezone(UTC)
-        vres = verify_bundle_workflow(
-            self.bundle,
-            VerifyOptions(
-                node_config=self.node_config,
-                min_trust=self.min_trust,
-                now=now,
-            ),
-            parse_document_fn=self._parse_document_fn,
-            provider_lookup=self._provider_lookup,
-            state_store=self._state_store,
-        )
+        if self._initial_verify_result is not None:
+            vres = self._initial_verify_result
+            self._initial_verify_result = None
+        else:
+            if self._reopen_bundle_fn is not None:
+                self.bundle = self._reopen_bundle_fn()
+            now = (self._fixed_now or datetime.now(UTC)).astimezone(UTC)
+            vres = verify_bundle_workflow(
+                self.bundle,
+                VerifyOptions(
+                    node_config=self.node_config,
+                    min_trust=self.min_trust,
+                    now=now,
+                ),
+                parse_document_fn=self._parse_document_fn,
+                provider_lookup=self._provider_lookup,
+                state_store=self._state_store,
+            )
+        self.has_unreadable_concepts = bool(vres.has_unreadable_concepts)
         self.bundle_findings = list(vres.bundle_findings)
         self.index_sig_invalid = (".odkn/attestations/index.sig.json" in vres.oversize_paths) or any(
             bf.subcode == "INDEX_SIG_INVALID" and bf.severity == SEVERITY_ERROR for bf in self.bundle_findings
@@ -452,6 +498,11 @@ class BundleVerifierCore:
                 if norm_p in vres.file_hashes:
                     v_hashes[norm_p] = vres.file_hashes[norm_p]
 
+            primary_role, primary_subject = _select_primary_signer(
+                rep.verified_attributions,
+                vres.concept_attestation_roles.get(c.concept_id, {}),
+            )
+
             next_cache[c.concept_id] = VerifiedConceptView(
                 entry=c,
                 report=rep,
@@ -466,6 +517,8 @@ class BundleVerifierCore:
                 allow_external_llm_context=allow_llm,
                 verified_hashes=v_hashes,
                 resolved_local_paths=resolved_paths,
+                primary_signer_role=primary_role,
+                primary_signer_subject=primary_subject,
             )
 
         self._cache = next_cache
@@ -479,6 +532,15 @@ class BundleVerifierCore:
         if self.index_invalid:
             return "bundle rejected fail-closed: INDEX_INVALID"
         return ""
+
+    @property
+    def bundle_fail_closed_reason(self) -> str:
+        """Public fail-closed reason when bundle index or snapshot integrity failed."""
+        return self._bundle_fail_closed_reason()
+
+    def list_all_entries(self) -> list[VerifiedConceptView]:
+        """Return all verified concept entries sorted by concept_id (including non-servable ones)."""
+        return [self._cache[cid] for cid in sorted(self._cache)]
 
     def can_serve_concept(self, concept_id: str) -> tuple[bool, str]:
         bundle_err = self._bundle_fail_closed_reason()

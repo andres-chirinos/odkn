@@ -362,6 +362,7 @@ def _render_sdk_section() -> list[str]:
         "generate_manifest",
         "sync_schema_indexes",
         "profile_bundle_dir",
+        "export_catalog_dirs",
         "pack_bundle_tar_gz",
         "open_bundle",
         "walk_concepts",
@@ -427,12 +428,16 @@ def _render_sdk_section() -> list[str]:
         "ContractField",
         "VariableBinding",
         "ProfileResult",
+        "CatalogExportOptions",
+        "CatalogExportReport",
         "BundleSizeLimitError",
         "ContractParseError",
+        "CatalogExportError",
     )
     constants = (
         "ODKN_VERSION",
         "SCHEMA_VERSION",
+        "CATALOG_FORMAT_VERSION",
         "ROLE_CONCEPT_SIGNER",
         "ROLE_BUNDLE_MAINTAINER",
         "ROLE_OPS_SIGNER",
@@ -469,7 +474,7 @@ def _render_sdk_section() -> list[str]:
         "",
     ]
 
-    lines.extend(_render_class_methods(odkn.ODKNClient, ("open", "validate", "create_mcp_server")))
+    lines.extend(_render_class_methods(odkn.ODKNClient, ("open", "validate", "create_mcp_server", "export_catalog")))
     lines.extend(
         _render_class_methods(
             odkn.BundleVerifier,
@@ -478,6 +483,7 @@ def _render_sdk_section() -> list[str]:
                 "can_serve_concept",
                 "list_concepts",
                 "list_servable_entries",
+                "list_all_entries",
                 "get_concept_body",
                 "read_verified_asset",
                 "verify_concept",
@@ -536,7 +542,7 @@ def _render_sdk_section() -> list[str]:
 
     lines.extend(
         [
-            "### 3.4 Domain Taxonomies (`12` `StrEnum`s)",
+            f"### 3.4 Domain Taxonomies (`{len(strenums)}` `StrEnum`s)",
             "",
             "Every `StrEnum` subclasses `str`, serializes cleanly to YAML/JSON wire strings, and matches normative `GLOSSARY.md` tokens.",
             "",
@@ -724,7 +730,7 @@ def generate_reference_markdown() -> str:
         '    UserCLI["CLI Caller (odkn / python -m odkn)"] --> CLI["entrypoints/cli.py"]',
         '    UserMCP["LLM / Agent Host (JSON-RPC stdio)"] --> MCP["entrypoints/mcp_stdio.py (MCPServer)"]',
         '    UserSDK["Python Application (import odkn)"] --> Client["entrypoints/client.py (ODKNClient)"]',
-        '    UserSDK --> Root["odkn.__init__ (88 Public Exports)"]',
+        f'    UserSDK --> Root["odkn.__init__ ({len(odkn.__all__)} Public Exports)"]',
         '    CLI --> Wiring["_wiring.py (Acyclic Composition Root)"]',
         "    MCP --> Wiring",
         "    Client --> Wiring",

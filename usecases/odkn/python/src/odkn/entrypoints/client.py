@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from .._wiring import BundleVerifier, load_node_trust_config, validate_and_verify_bundle
-from ..domain.models import Finding, NodeTrustConfig, ValidationOptions
+from .._wiring import BundleVerifier, export_catalog_dirs, load_node_trust_config, validate_and_verify_bundle
+from ..domain.models import CatalogExportReport, Finding, NodeTrustConfig, ValidationOptions
 from ..domain.ports import (
     ProviderLookupPort,
     ReadableBundlePort,
@@ -107,6 +107,41 @@ class ODKNClient:
             providers=self.providers,
             state_dir=self.state_dir,
             allow_default_paths=self.allow_default_paths,
+        )
+
+
+    def export_catalog(
+        self,
+        bundles: str | Path | ReadableBundlePort | Sequence[str | Path | ReadableBundlePort],
+        output_dir: str | Path,
+        *,
+        bundle_slugs: Sequence[str] | None = None,
+        min_trust: str | None = None,
+        max_tlp: str = "TLP:CLEAR",
+        acknowledge_static_exposure: bool = False,
+        max_preview_rows: int = 50,
+        emit_csv: bool = False,
+        allow_empty: bool = False,
+        audit_report_path: str | Path | None = None,
+        now: str | datetime | None = None,
+    ) -> CatalogExportReport:
+        """Compile 1..N ODKN bundles into a deterministic static catalog export directory."""
+        return export_catalog_dirs(
+            bundles,
+            output_dir,
+            bundle_slugs=bundle_slugs,
+            min_trust=min_trust if min_trust is not None else self.min_trust,
+            max_tlp=max_tlp,
+            acknowledge_static_exposure=acknowledge_static_exposure,
+            max_preview_rows=max_preview_rows,
+            emit_csv=emit_csv,
+            allow_empty=allow_empty,
+            node_config=self.node_config,
+            providers=self.providers,
+            state_dir=self.state_dir,
+            allow_default_paths=self.allow_default_paths,
+            audit_report_path=audit_report_path,
+            now=now,
         )
 
 

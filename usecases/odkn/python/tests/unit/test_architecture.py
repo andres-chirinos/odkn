@@ -144,7 +144,17 @@ NEW_20_DOMAIN_EXPORTS: tuple[str, ...] = (
     "WrapperProvenance",
 )
 
-EXPECTED_88_ALL: frozenset[str] = frozenset(BASELINE_68_ALL) | frozenset(NEW_20_DOMAIN_EXPORTS)
+NEW_5_CATALOG_EXPORTS: tuple[str, ...] = (
+    "CATALOG_FORMAT_VERSION",
+    "CatalogExportError",
+    "CatalogExportOptions",
+    "CatalogExportReport",
+    "export_catalog_dirs",
+)
+
+EXPECTED_93_ALL: frozenset[str] = (
+    frozenset(BASELINE_68_ALL) | frozenset(NEW_20_DOMAIN_EXPORTS) | frozenset(NEW_5_CATALOG_EXPORTS)
+)
 
 LEGACY_SHIM_MANIFEST: dict[str, tuple[str, ...]] = {
     "attestation": (
@@ -458,7 +468,8 @@ def _assert_subpackage_import_not_shim(rel_label: str, lineno: int, mod: str, na
 def test_manifest_counts_match_design_contract() -> None:
     assert len(BASELINE_68_ALL) == 68
     assert len(NEW_20_DOMAIN_EXPORTS) == 20
-    assert len(EXPECTED_88_ALL) == 88
+    assert len(NEW_5_CATALOG_EXPORTS) == 5
+    assert len(EXPECTED_93_ALL) == 93
     assert sum(len(v) for v in LEGACY_SHIM_MANIFEST.values()) == 164
     assert len(LEGACY_SHIM_MANIFEST) == 15
 
@@ -595,7 +606,7 @@ def test_hexagonal_layer_import_and_purity_boundaries() -> None:
                     if py_file.name == "test_legacy_shims.py":
                         allowed_shims = {"odkn"} | {f"odkn.{s}" for s in FLAT_SHIM_NAMES}
                         if mod not in allowed_shims or (
-                            mod == "odkn" and any(n not in EXPECTED_88_ALL and n not in FLAT_SHIM_NAMES for n in names)
+                            mod == "odkn" and any(n not in EXPECTED_93_ALL and n not in FLAT_SHIM_NAMES for n in names)
                         ):
                             violations.append(
                                 f"{rel_label}:{lineno}: test_legacy_shims.py may only import root odkn and the 15 flat shims, got '{mod}' ({names})."
@@ -703,7 +714,7 @@ def test_public_exports_and_legacy_shims_parity_progressive() -> None:
         for mod_name in FLAT_SHIM_NAMES
     )
     if all_shimmed:
-        assert current_all == EXPECTED_88_ALL, f"odkn.__all__ mismatch: diff={current_all ^ EXPECTED_88_ALL}"
+        assert current_all == EXPECTED_93_ALL, f"odkn.__all__ mismatch: diff={current_all ^ EXPECTED_93_ALL}"
 
     import tomllib
 

@@ -6,10 +6,10 @@ Pure allowlisted Python standard-library domain core for ODKN: Ubiquitous Langua
 
 ## Interface
 
-- **Models & `StrEnum`s (`models.py`):** `Finding`, `AttributionResult`, `VerificationReport`, `VerifyConceptResult`, `VerifiedConceptView`, `NodeProviderOverride`, `NodeTrustConfig`, `BundleSizeLimitError`, `ContractField`, `VariableBinding`, `ContractParseError`, `ProfileResult`, `OKFDocument`, `ConceptEntry`, `ValidationOptions`, `BundleVerifyResult`, `ProviderEvidence`, `sort_findings`, and the `12` canonical `StrEnum`s aligned with `usecases/odkn/GLOSSARY.md`.
+- **Models & `StrEnum`s (`models.py`):** `Finding`, `AttributionResult`, `VerificationReport`, `VerifyConceptResult`, `VerifiedConceptView`, `NodeProviderOverride`, `NodeTrustConfig`, `BundleSizeLimitError`, `ContractField`, `VariableBinding`, `ContractParseError`, `CatalogExportError`, `CatalogExportOptions`, `CatalogExportReport`, `CATALOG_FORMAT_VERSION`, `ProfileResult`, `OKFDocument`, `ConceptEntry`, `ValidationOptions`, `BundleVerifyResult`, `ProviderEvidence`, `sort_findings`, and the `12` canonical `StrEnum`s aligned with `usecases/odkn/GLOSSARY.md`.
 - **Value Objects (`value_objects.py`):** `ConceptId`, `BundleRelPath`, `Sha256Digest`, `Timestamp`, `HalfOpenInterval`, `SecurityClassification`.
 - **Driven Ports & Pure Registries (`ports.py`):** `ReadableBundlePort`, `AtomicBundleWriterPort`, `SnapshotStateStorePort`, `GitRevisionProbePort`, `ProviderLookupPort`, `VerificationProvider`, `ContractSchemaAdapter`, `DistributionProfiler`, `ContractAdapterRegistry`, `ProfilerRegistry`, `VerificationContext`, `VerifyOptions`, `BoundedStream`, `SnapshotCheckResult`.
-- **Policies (`tlp.py`, `security.py`, `okf_rules.py`, `trust_policy.py`, `crosswalk_rules.py`, `schema_markdown.py`, `drift_rules.py`, `memory_bundle.py`):** Stateless rules and pure in-memory bundle traversal.
+- **Policies (`tlp.py`, `security.py`, `okf_rules.py`, `trust_policy.py`, `crosswalk_rules.py`, `schema_markdown.py`, `drift_rules.py`, `catalog_rules.py`, `memory_bundle.py`):** Stateless rules, static catalog projection/scrubbing, and pure in-memory bundle traversal.
 
 ## Invariants
 

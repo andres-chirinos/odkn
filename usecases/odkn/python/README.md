@@ -30,6 +30,9 @@ verifier = client.open("./my-bundle")
 plan = verifier.verify_concept("datasets/mobility")
 if plan.ok:
     raw_contract = verifier.read_verified_asset("datasets/mobility", "datasets/contract.json")
+
+# Compile 1..N bundles into a versioned static catalog export (catalog_format_version: 1.0.0)
+report = client.export_catalog(["./bundle-a", "./bundle-b"], "./catalog-out")
 ```
 
 ### 2. Command-Line Interface (`odkn` / `python -m odkn`)
@@ -44,6 +47,9 @@ odkn sign ./my-bundle --key ./ed25519-priv.pem --all --generation 1
 # Profile local CSV distributions offline into .odkn/drift/
 odkn profile ./my-bundle --json
 
+# Compile a deterministic offline static catalog export (v1.0.0 wire contract)
+odkn catalog export ./my-bundle --no-default-trust-config -o ./catalog-out --json
+
 # Serve verified bundle concepts over 100% offline JSON-RPC 2.0 MCP stdio
 odkn mcp serve --bundle ./my-bundle --min-trust production
 ```
@@ -52,7 +58,7 @@ odkn mcp serve --bundle ./my-bundle --min-trust production
 
 - **Cosmic Python Hexagonal + Tactical DDD Layout:** Pure zero-I/O `odkn.domain` (6 immutable Value Objects, 12 `StrEnum`s, `@runtime_checkable` Driven Port `Protocol`s, `MemoryBundle`), port-injected `odkn.application` workflows, confined `odkn.adapters` (YAML 1.2 Core Schema, `O_NOFOLLOW` filesystem reads, zip-bomb-guarded archives, Ed25519 DSSE, locked anti-rollback snapshot store), and thin `odkn.entrypoints` (`CLI`, `ODKNClient`, `MCPServer`).
 - **100% Offline & Fail-Closed:** Zero network sockets opened during validation, signing, profiling, or MCP serving; session-wide uniform anti-oracle error masking for restricted (`TLP:AMBER` / `TLP:AMBER+STRICT` / `L2` / `L3`) bundles.
-- **PEP 561 Typed (`py.typed`):** Full static type annotations across all `88` root exports and `15` legacy compatibility shims.
+- **PEP 561 Typed (`py.typed`):** Full static type annotations across all `93` root exports and `15` legacy compatibility shims.
 
 ## Documentation & Source Links
 
