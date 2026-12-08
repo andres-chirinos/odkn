@@ -1803,3 +1803,153 @@ def test_export_workflow_helpers_and_surface_errors() -> None:
     mb_unreadable = MemoryBundle({"index.md": _base_index(), "datasets/broken.md": b"\xff\xfe"})
     with pytest.raises(CatalogExportError, match="Phase 1"):
         _run_export([("demo", mb_unreadable)], CatalogExportOptions(now=_fixed_now()))
+
+
+def test_stage_a_periodicity_class_type_map_uri_and_sibling_crosswalk() -> None:
+    # Sibling bundle A: ine-dpa with Classification + non-bijective Crosswalk
+    cw_csv = b"source_code,target_code,cardinality,valid_from,valid_to,rule_ref\n01,02,1:N,2020-01-01,2026-01-01,\n"
+    ine_dpa = MemoryBundle(
+        {
+            "index.md": _md(
+                {
+                    "okf_version": "0.3",
+                    "title": "INE DPA",
+                    "x-odkn": {
+                        "did": "did:web:datos.bo:ine-dpa",
+                        "base_uri": "https://datos.bo/bundles/ine-dpa",
+                        "tlp_ceiling": "TLP:CLEAR",
+                    },
+                },
+                "# INE DPA\n",
+            ),
+            "municipios.md": _md(
+                {"type": "Classification", "title": "Municipios", "status": "active", "tags": ["TLP:CLEAR"]},
+                "Catalogo de municipios.",
+            ),
+            "crosswalks/dpa_2012_2024.md": _md(
+                {
+                    "type": "Crosswalk",
+                    "title": "DPA 2012-2024",
+                    "status": "active",
+                    "tags": ["TLP:CLEAR"],
+                    "x-odkn": {
+                        "distributions": [{"name": "cw", "path": "dpa.csv", "media_type": "text/csv"}],
+                        "relations": [{"predicate": "skos:related", "path": "../municipios.md"}],
+                    },
+                },
+                "Crosswalk DPA.",
+            ),
+            "crosswalks/dpa.csv": cw_csv,
+        }
+    )
+
+    # Sibling bundle B: data bundle with temporal.accrual_periodicity, sources[].uri, type_map for View, x-odkn.class,
+    # and Variable linking to ine-dpa/municipios via full HTTPS IRI.
+    dp = json.dumps({"resource": "tbl", "columns": [{"name": "cod_ine", "type": "string"}]}).encode("utf-8")
+    data_bundle = MemoryBundle(
+        {
+            "index.md": _md(
+                {
+                    "okf_version": "0.3",
+                    "title": "Salud",
+                    "x-odkn": {
+                        "did": "did:web:datos.bo:salud",
+                        "base_uri": "https://datos.bo/bundles/salud",
+                        "tlp_ceiling": "TLP:CLEAR",
+                        "type_map": {"view": "computation"},
+                    },
+                },
+                "# Salud\n",
+            ),
+            "dataset.md": _md(
+                {
+                    "type": "Dataset",
+                    "title": "Mortalidad",
+                    "status": "active",
+                    "tags": ["TLP:CLEAR"],
+                    "sources": [{"title": "SNIS", "uri": "https://snis.minsalud.gob.bo/"}],
+                    "x-odkn": {
+                        "contracts": [{"path": "datapackage.json", "standard": "stub/1.0"}],
+                        "coverage": {
+                            "temporal": {"start": "2018-01-01", "end": "2024-12-31", "accrual_periodicity": "P1Y"}
+                        },
+                        "relations": [
+                            {"predicate": "dct:spatial", "ref": "https://datos.bo/bundles/ine-dpa/municipios"}
+                        ],
+                    },
+                },
+                "Dataset mortalidad.",
+            ),
+            "datapackage.json": dp,
+            "variables/cod_ine.md": _md(
+                {
+                    "type": "Variable",
+                    "title": "Codigo INE",
+                    "status": "active",
+                    "tags": ["TLP:CLEAR"],
+                    "resource": "../datapackage.json#tbl.cod_ine",
+                    "x-odkn": {
+                        "relations": [
+                            {"predicate": "skos:exactMatch", "ref": "https://datos.bo/bundles/ine-dpa/municipios"}
+                        ]
+                    },
+                },
+                "Codigo municipal.",
+            ),
+            "views/resumen.md": _md(
+                {"type": "View", "title": "Vista Resumen", "status": "active", "tags": ["TLP:CLEAR"]},
+                "```sql\nSELECT 1;\n```\n",
+            ),
+            "custom_metric.md": _md(
+                {
+                    "type": "CustomNode",
+                    "title": "Metrica",
+                    "status": "active",
+                    "tags": ["TLP:CLEAR"],
+                    "x-odkn": {"class": "metric"},
+                },
+                "Metrica via x-odkn.class.",
+            ),
+        }
+    )
+
+    rep, writer = _run_export(
+        [("ine-dpa", ine_dpa), ("salud", data_bundle)],
+        CatalogExportOptions(now=_fixed_now()),
+    )
+    assert rep.exported_concepts == 6
+
+    nodes = {
+        json.loads(line)["node_key"]: json.loads(line)
+        for line in writer.files["tables/catalog_nodes.ndjson"].decode("utf-8").splitlines()
+        if line.strip()
+    }
+    assert nodes["salud:dataset"]["periodicity"] == "P1Y"
+    assert nodes["salud:views/resumen"]["odkn_category"] == "computation"
+    assert nodes["salud:custom_metric"]["odkn_category"] == "metric"
+
+    edges = [
+        json.loads(line)
+        for line in writer.files["tables/catalog_edges.ndjson"].decode("utf-8").splitlines()
+        if line.strip()
+    ]
+    assert any(
+        e["source_node_key"] == "salud:dataset"
+        and e["edge_kind"] == "source"
+        and e["target_iri"] == "https://snis.minsalud.gob.bo/"
+        for e in edges
+    )
+
+    variables = [
+        json.loads(line)
+        for line in writer.files["tables/catalog_variables.ndjson"].decode("utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(variables) == 1
+    assert variables[0]["classification_node_key"] == "ine-dpa:municipios"
+
+    salud_docs = json.loads(writer.files["packs/docs-salud-000.json"].decode("utf-8"))["items"]
+    cw_warns = salud_docs["salud:dataset"]["inline_crosswalk_warnings"]
+    assert len(cw_warns) == 1
+    assert cw_warns[0]["crosswalk_node_key"] == "ine-dpa:crosswalks/dpa_2012_2024"
+    assert cw_warns[0]["classification_node_key"] == "ine-dpa:municipios"

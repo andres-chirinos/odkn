@@ -244,13 +244,22 @@ def _make_asset_reader(
     return _reader
 
 
-def _resolve_odkn_category(frontmatter: Mapping[str, Any]) -> str:
+def _resolve_odkn_category(
+    frontmatter: Mapping[str, Any],
+    root_type_map: Mapping[str, str] | None = None,
+) -> str:
+    valid_cats = ("generic", "data", "service", "metric", "computation")
     xodkn = frontmatter.get("x-odkn")
     if isinstance(xodkn, Mapping):
-        cat = xodkn.get("category")
-        if isinstance(cat, str) and cat in ("generic", "data", "service", "metric", "computation"):
-            return cat
+        for key in ("class", "category"):
+            cat = xodkn.get(key)
+            if isinstance(cat, str) and cat in valid_cats:
+                return cat
     raw_type = str(frontmatter.get("type") or "").strip().lower()
+    if root_type_map:
+        mapped = root_type_map.get(raw_type)
+        if isinstance(mapped, str) and mapped in valid_cats:
+            return mapped
     return DEFAULT_TYPE_CATEGORY.get(raw_type, "generic")
 
 
@@ -282,7 +291,8 @@ def _extract_coverage(
     if temp.get("end") is not None:
         t_end = str(normalize_yaml_value(temp["end"]))
 
-    periodicity = str(cov["accrual_periodicity"]) if cov.get("accrual_periodicity") else None
+    raw_periodicity = temp.get("accrual_periodicity") or cov.get("accrual_periodicity")
+    periodicity = str(raw_periodicity) if raw_periodicity else None
 
     bbox_vals: list[float | None] = [None, None, None, None]
     raw_bbox = cov.get("spatial_bbox")
@@ -937,7 +947,56 @@ def export_catalog_workflow(
     previews_omitted_personal_data = 0
     metadata_only_restricted_tier_concepts = 0
 
+    prepared_by_slug = {b.slug: b for b in prepared}
+
+    # Pre-index crosswalk summaries across all bundles so sibling-bundle datasets inherit crosswalk warnings.
+    global_crosswalk_info: dict[
+        str,
+        tuple[VerifiedConceptView, str, list[str], str | None, str | None, list[str], set[str]],
+    ] = {}
+    for cw_pb in prepared:
+        for cw_item, cw_tlp in cw_pb.admitted:
+            cw_fm = cw_item.entry.doc.frontmatter
+            if str(cw_fm.get("type") or "").strip().lower() != "crosswalk":
+                continue
+            non_bij, vf, vt, rule_rels = _inspect_crosswalk_summary(
+                cw_pb.overlay,
+                cw_item,
+                cw_pb.admitted_assets,
+                cw_pb.tlp_omitted_rels,
+                cw_pb.trust_omitted_rels,
+            )
+            linked_classes: set[str] = set()
+            xodkn_cw = cw_fm.get("x-odkn") if isinstance(cw_fm.get("x-odkn"), Mapping) else {}
+            rels_cw = xodkn_cw.get("relations")
+            cw_list = [rels_cw] if isinstance(rels_cw, Mapping) else (rels_cw if isinstance(rels_cw, list) else [])
+            for rel_e in cw_list:
+                if not isinstance(rel_e, Mapping):
+                    continue
+                target_ref = str(rel_e.get("path") or rel_e.get("ref") or "").strip()
+                if not target_ref:
+                    continue
+                res_t = _resolve_external_or_sibling_target(target_ref, cw_pb, prepared, cw_item.entry.rel_path)
+                if res_t and res_t[1]:
+                    linked_classes.add(res_t[1])
+            global_crosswalk_info[f"{cw_pb.slug}:{cw_item.entry.concept_id}"] = (
+                cw_item,
+                cw_tlp,
+                non_bij,
+                vf,
+                vt,
+                rule_rels,
+                linked_classes,
+            )
+
     for pb in prepared:
+        root_xodkn = pb.root_doc.frontmatter.get("x-odkn") if isinstance(pb.root_doc.frontmatter.get("x-odkn"), Mapping) else {}
+        raw_tmap = root_xodkn.get("type_map")
+        root_type_map: dict[str, str] = (
+            {str(k).strip().lower(): str(v).strip() for k, v in raw_tmap.items() if isinstance(k, str) and isinstance(v, str)}
+            if isinstance(raw_tmap, Mapping)
+            else {}
+        )
         bundle_doc_items: dict[str, dict[str, Any]] = {}
         bundle_preview_items: dict[str, dict[str, Any]] = {}
         bundle_node_rows: list[dict[str, Any]] = []
@@ -980,7 +1039,6 @@ def export_catalog_workflow(
 
         # Pre-index bound Variable concepts in this bundle via guarded asset_reader
         var_bindings_by_key: dict[tuple[str, str, str], tuple[VerifiedConceptView, str, str | None]] = {}
-        crosswalk_info_by_cid: dict[str, tuple[list[str], str | None, str | None, list[str], set[str]]] = {}
 
         for item, export_tlp in pb.admitted:
             fm = item.entry.doc.frontmatter
@@ -1020,9 +1078,13 @@ def export_catalog_workflow(
                                 res_t = _resolve_external_or_sibling_target(target_ref, pb, prepared, item.entry.rel_path)
                                 if res_t and res_t[1]:
                                     t_slug, t_cid = res_t[1].split(":", 1)
-                                    if t_slug == pb.slug and t_cid in pb.admitted_by_cid:
-                                        tv, _ = pb.admitted_by_cid[t_cid]
-                                        if str(tv.entry.doc.frontmatter.get("type") or "").strip().lower() == "classification":
+                                    t_pb = prepared_by_slug.get(t_slug)
+                                    if t_pb is not None and t_cid in t_pb.admitted_by_cid:
+                                        tv, t_tlp = t_pb.admitted_by_cid[t_cid]
+                                        if (
+                                            str(tv.entry.doc.frontmatter.get("type") or "").strip().lower() == "classification"
+                                            and tlp_rank(t_tlp) <= tlp_rank(export_tlp)
+                                        ):
                                             class_nk = res_t[1]
                                             break
                             var_bindings_by_key[(resolved_c, matched_field.resource, matched_field.field)] = (
@@ -1030,24 +1092,6 @@ def export_catalog_workflow(
                                 export_tlp,
                                 class_nk,
                             )
-            elif raw_type_low == "crosswalk":
-                non_bij, vf, vt, rule_rels = _inspect_crosswalk_summary(
-                    pb.overlay, item, pb.admitted_assets, pb.tlp_omitted_rels, pb.trust_omitted_rels
-                )
-                linked_classes: set[str] = set()
-                xodkn_cw = fm.get("x-odkn") if isinstance(fm.get("x-odkn"), Mapping) else {}
-                rels_cw = xodkn_cw.get("relations")
-                cw_list = [rels_cw] if isinstance(rels_cw, Mapping) else (rels_cw if isinstance(rels_cw, list) else [])
-                for rel_e in cw_list:
-                    if not isinstance(rel_e, Mapping):
-                        continue
-                    target_ref = str(rel_e.get("path") or rel_e.get("ref") or "").strip()
-                    if not target_ref:
-                        continue
-                    res_t = _resolve_external_or_sibling_target(target_ref, pb, prepared, item.entry.rel_path)
-                    if res_t and res_t[1]:
-                        linked_classes.add(res_t[1])
-                crosswalk_info_by_cid[item.entry.concept_id] = (non_bij, vf, vt, rule_rels, linked_classes)
 
         # Build nodes, edges, variables, docs, and previews per admitted concept
         admitted_rels_set = set(pb.admitted_by_rel.keys())
@@ -1127,7 +1171,13 @@ def export_catalog_workflow(
                     s_ref = src_entry.strip()
                     s_label = None
                 elif isinstance(src_entry, Mapping):
-                    s_ref = str(src_entry.get("path") or src_entry.get("ref") or src_entry.get("url") or "").strip()
+                    s_ref = str(
+                        src_entry.get("path")
+                        or src_entry.get("ref")
+                        or src_entry.get("url")
+                        or src_entry.get("uri")
+                        or ""
+                    ).strip()
                     s_label = str(src_entry.get("title") or src_entry.get("label") or "") or None
                 else:
                     continue
@@ -1170,8 +1220,8 @@ def export_catalog_workflow(
                     )
 
             # Crosswalk rule_ref edges
-            if cid in crosswalk_info_by_cid:
-                _, _, _, cw_rule_rels, _ = crosswalk_info_by_cid[cid]
+            if node_key in global_crosswalk_info:
+                _, _, _, _, _, cw_rule_rels, _ = global_crosswalk_info[node_key]
                 for rr in cw_rule_rels:
                     if rr in pb.admitted_by_rel:
                         rv, _ = pb.admitted_by_rel[rr]
@@ -1295,18 +1345,19 @@ def export_catalog_workflow(
             )
 
             # Inline rollups on odkn_category == "data" (monotonic TLP guarded)
-            odkn_cat = _resolve_odkn_category(fm)
+            odkn_cat = _resolve_odkn_category(fm, root_type_map)
             inline_variables: list[dict[str, Any]] = []
             inline_crosswalk_warnings: list[dict[str, Any]] = []
             inline_rules: list[dict[str, Any]] = []
             if odkn_cat == "data":
                 inline_variables = list(owner_var_rows)
-                # Direct classification links from dataset relations
+                # Direct classification & rule links from dataset relations (same or sibling bundle)
                 for erow in bundle_edge_rows:
                     if erow["source_node_key"] == node_key and erow["target_node_key"]:
                         ts, tcid = erow["target_node_key"].split(":", 1)
-                        if ts == pb.slug and tcid in pb.admitted_by_cid:
-                            tv, t_tlp = pb.admitted_by_cid[tcid]
+                        t_pb = prepared_by_slug.get(ts)
+                        if t_pb is not None and tcid in t_pb.admitted_by_cid:
+                            tv, t_tlp = t_pb.admitted_by_cid[tcid]
                             ttype = str(tv.entry.doc.frontmatter.get("type") or "").strip().lower()
                             if ttype == "classification" and tlp_rank(t_tlp) <= tlp_rank(export_tlp):
                                 referenced_classes.add(erow["target_node_key"])
@@ -1326,19 +1377,16 @@ def export_catalog_workflow(
                         dedup_rules.append(ir)
                 inline_rules = dedup_rules
 
-                # Crosswalk warnings linked to any referenced Classification (monotonic TLP)
-                for cw_cid, (non_bij, vf, vt, _rrs, cw_classes) in sorted(crosswalk_info_by_cid.items()):
-                    if not non_bij:
-                        continue
-                    cw_view, cw_tlp = pb.admitted_by_cid[cw_cid]
-                    if tlp_rank(cw_tlp) > tlp_rank(export_tlp):
+                # Crosswalk warnings linked to any referenced Classification across all bundles (monotonic TLP)
+                for cw_nk, (cw_view, cw_tlp, non_bij, vf, vt, _rrs, cw_classes) in sorted(global_crosswalk_info.items()):
+                    if not non_bij or tlp_rank(cw_tlp) > tlp_rank(export_tlp):
                         continue
                     matched_cls = sorted(referenced_classes & cw_classes)
                     if matched_cls:
                         inline_crosswalk_warnings.append(
                             {
-                                "crosswalk_node_key": f"{pb.slug}:{cw_cid}",
-                                "title": str(cw_view.entry.doc.frontmatter.get("title") or cw_cid),
+                                "crosswalk_node_key": cw_nk,
+                                "title": str(cw_view.entry.doc.frontmatter.get("title") or cw_view.entry.concept_id),
                                 "classification_node_key": matched_cls[0],
                                 "non_bijective_cardinalities": non_bij,
                                 "valid_from": vf,
