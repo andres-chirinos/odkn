@@ -16,9 +16,10 @@ tags:
 Esta guía define un perfil operativo no normativo sobre **Open Knowledge Format (OKF v0.3)** ([`SPEC.md`](../../SPEC.md)) y **Open Data Knowledge Network (ODKN v0.4)** ([`README.md`](./README.md)) para construir repositorios y releases de datos públicos, administrativos y estadísticos que se expliquen a sí mismos a lo largo del tiempo.
 
 Principios rectores de v1:
-1. **Contract-First DRY:** Los esquemas físicos (nombres de columnas, tipos primitivos, restricciones) viven únicamente en contratos legibles por máquina (`datapackage.yaml`, Frictionless Table Schema, ODCS `odcs.yaml`, OpenAPI). Markdown se reserva para semántica, justificación, citas a fuentes primarias, categorías y puentes longitudinales.
-2. **Separación de ejes de confianza (`ADR D10` / `ADR D14`):** `trust_tier` (`verified[]` en frontmatter `.md`) y `crypto_tier` (`odkn sign` en `.odkn/attestations/*.sig.json`) son estrictamente ortogonales. Las validaciones mecánicas de CI nunca mutan `verified[]` ni archivos `.md` firmados.
-3. **Empaquetado offline determinístico:** `odkn pack` se mantiene 100% offline. Las dependencias externas ODKN se distribuyen como bundles hermanos fijados con `SHA256SUMS`, o mediante punteros duales (`path:` + `ref:` + `sha256:`) congelados antes de firmar.
+1. **Conocimiento multi-formato, autodescriptivo e interconectado:** ODKN existe para compartir conocimiento—no solo archivos tabulares. Los contratos y descriptores de Plano 0 pueden referenciar tablas (`tableschema/*`, `odcs/*`, `parquet/*`), APIs/eventos (`openapi/*`, `asyncapi/*`, `graphql/*`, `protobuf/*`), datos semiestructurados (`jsonschema/*`, `avro/*`), capas geoespaciales, documentos no estructurados (PDFs), medios o URLs oficiales. Cada paquete (preferentemente bajo `knowledge/` en su repositorio independiente, aunque `odkn/` también es válido) debe ser **autodescriptivo** sin contexto externo y **relacionable** entre bundles hermanos vía CURIEs, `x-odkn.relations[]`, `x-odkn.lineage[]` y `Crosswalk`s independientes.
+2. **Contract-First DRY:** Los esquemas físicos (nombres de columnas, tipos primitivos, restricciones, interfaces API) viven únicamente en contratos legibles por máquina (`datapackage.yaml`, Frictionless Table Schema, ODCS `odcs.yaml`, OpenAPI, JSON Schema). Markdown se reserva para semántica, justificación, citas a fuentes primarias, categorías y puentes longitudinales.
+3. **Separación de ejes de confianza (`ADR D10` / `ADR D14`):** `trust_tier` (`verified[]` en frontmatter `.md`) y `crypto_tier` (`odkn sign` en `.odkn/attestations/*.sig.json`) son estrictamente ortogonales. Las validaciones mecánicas de CI nunca mutan `verified[]` ni archivos `.md` firmados.
+4. **Empaquetado offline determinístico:** `odkn pack` se mantiene 100% offline. Las dependencias externas ODKN se distribuyen como bundles hermanos fijados con `SHA256SUMS`, o mediante punteros duales (`path:` + `ref:` + `sha256:`) congelados antes de firmar.
 
 ---
 
@@ -49,11 +50,12 @@ Para evitar colisiones con las Capas normativas de ODKN en [`GLOSSARY.md`](./GLO
 |   Rule  (mapeados vía x-odkn.type_map mínimo: {Classification, Crosswalk})  |
 |   (Significado, contexto, redacción/universo, relaciones SKOS/DCAT, citas)  |
 +-----------------------------------------------------------------------------+
-                                      ^ enlaza columnas vía fragmento resource:
+                                      ^ enlaza campos/recursos vía resource:
 +-----------------------------------------------------------------------------+
-| Plano 0: Contratos Legibles por Máquina y Activos Tabulares                 |
-|   datapackage.yaml (Frictionless) / *.schema.json / odcs.yaml / openapi     |
-|   Archivos CSV / Parquet (incluyendo tablas de Classification y Crosswalk)  |
+| Plano 0: Contratos Legibles por Máquina y Recursos Multi-Formato            |
+|   datapackage.yaml / *.schema.json / odcs.yaml / openapi / jsonschema       |
+|   CSV / Parquet (incl. Classification y Crosswalk), APIs, PDFs, GeoJSON,    |
+|   medios o URLs oficiales con media_type y sha256                           |
 +-----------------------------------------------------------------------------+
 ```
 
